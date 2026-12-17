@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
+    <Description>IPC.Plc.Core 工业设备自动采集 SDK，支持 .NET 8 和 .NET 10。</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../IPC.Plc.Drivers/IPC.Plc.Drivers.csproj" />
+    <None Include="../../驱动清单.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+</Project>

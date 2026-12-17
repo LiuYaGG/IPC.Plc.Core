@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/IPC.Plc.Runtime/IPC.Plc.Runtime.csproj" />
+    <Project Path="src/IPC.Plc.Drivers/IPC.Plc.Drivers.csproj" />
+    <Project Path="src/IPC.Plc.Core/IPC.Plc.Core.csproj" />
+  </Folder>
+  <Folder Name="/samples/">
+    <Project Path="samples/QuickStart/QuickStart.csproj" />
+  </Folder>
+</Solution>

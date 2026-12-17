@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <Description>PLC communication contracts, built-in drivers, polling and recovery engine.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="IPC.Plc.Drivers" />
+    <PackageReference Include="NModbus" Version="3.0.83" />
+  </ItemGroup>
+</Project>

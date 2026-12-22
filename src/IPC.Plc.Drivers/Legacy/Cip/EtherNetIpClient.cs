@@ -312,11 +312,16 @@ namespace IPC.Plc.Communication.Cip
                     if (dataType != PlcDataType.Bool && dataType != PlcDataType.BoolArray)
                         throw new NotSupportedException("带位偏移的周期 I/O 写入只支持 Bool 或 BoolArray。");
                     bool[] values = dataType == PlcDataType.Bool
-                        ? new[] { ParseBoolean(valueText) }
+                        ? new[] { CipDataCodec.ParseBool(valueText) }
                         : ParseBooleanArray(valueText);
+                    int first = checked(address.BitOffset.Value + elementOffset);
+                    if (elementOffset < 0 || (long)baseOffset * 8 + first + values.Length > (long)target.Length * 8)
+                        throw new ArgumentOutOfRangeException(nameof(elementOffset), "周期 I/O 位写入超过已配置的输出范围。");
+                    // Commit the entire validated bit range to the shared output buffer at once.
+                    target = (byte[])target.Clone();
                     for (int i = 0; i < values.Length; i++)
                     {
-                        int bitIndex = checked(address.BitOffset.Value + elementOffset + i);
+                        int bitIndex = checked(first + i);
                         int byteIndex = checked(baseOffset + bitIndex / 8);
                         EnsureRange(target, byteIndex, 1);
                         byte mask = (byte)(1 << (bitIndex % 8));
@@ -402,25 +407,12 @@ namespace IPC.Plc.Communication.Cip
                 throw new InvalidOperationException("周期 I/O 数据长度不足，请检查 Assembly 长度和数据偏移配置。");
         }
 
-        private static bool ParseBoolean(string value)
-        {
-            string text = (value ?? string.Empty).Trim();
-            return text.Equals("1", StringComparison.OrdinalIgnoreCase) ||
-                   text.Equals("true", StringComparison.OrdinalIgnoreCase) ||
-                   text.Equals("on", StringComparison.OrdinalIgnoreCase);
-        }
-
         private static bool[] ParseBooleanArray(string value)
         {
-            string[] items = (value ?? string.Empty).Split(
-                new[] { ',', ';' },
-                StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            string[] items = CipDataCodec.SplitValues(value);
             if (items.Length == 0)
-                return new[] { false };
-            bool[] values = new bool[items.Length];
-            for (int i = 0; i < items.Length; i++)
-                values[i] = ParseBoolean(items[i]);
-            return values;
+                throw new FormatException("EtherNet/IP 布尔数组不能为空。");
+            return Array.ConvertAll(items, CipDataCodec.ParseBool);
         }
 
         private void EnsureImplicitConnected()

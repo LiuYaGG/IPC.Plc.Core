@@ -110,10 +110,16 @@ public sealed class PlcTag
     public Task<WriteResult> WriteAsync(object value)
     {
         if (value == null) throw new ArgumentNullException(nameof(value));
-        string text = value is Array array
+        return _manager.WriteAsync(this, FormatWrite(value));
+    }
+
+    internal static string FormatWrite(object value)
+    {
+        if (value == null) throw new ArgumentNullException(nameof(value));
+        if (value is Array { Rank: not 1 }) throw new ArgumentException("仅支持一维数组。", nameof(value));
+        return value is Array array
             ? string.Join(",", array.Cast<object>().Select(Format))
             : Format(value);
-        return _manager.WriteAsync(this, text);
     }
 
     private static string Format(object value) => Convert.ToString(value, CultureInfo.InvariantCulture) ?? "";

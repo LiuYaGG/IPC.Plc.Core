@@ -81,8 +81,9 @@ namespace IPC.Plc.Communication.ModbusRtu
 
             try
             {
+                byte station = GetSlaveId();
                 _channelLease = SharedModbusSerialChannelRegistry.Acquire(_options, _protocol);
-                _adapter = _channelLease.CreateAdapter(GetSlaveId());
+                _adapter = _channelLease.CreateAdapter(station, _options.TimeoutMilliseconds);
             }
             catch
             {
@@ -452,13 +453,7 @@ namespace IPC.Plc.Communication.ModbusRtu
             return _adapter;
         }
 
-        private byte GetSlaveId()
-        {
-            int slaveId = _options.Rack <= 0 ? 1 : _options.Rack;
-            if (slaveId > 247)
-                slaveId = 247;
-            return (byte)slaveId;
-        }
+        private byte GetSlaveId() => ModbusDriverOptions.ValidateSlaveId(_options.Rack);
 
         private static byte[] BuildAddressCountPdu(byte function, int address, int count)
         {

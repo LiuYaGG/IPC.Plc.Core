@@ -55,13 +55,8 @@ public sealed partial class RuntimeEngine
     private void EnqueueSubscriptionNotification(SubscriptionDispatchContext context, PlcSubscriptionUpdate update)
     {
         if (update == null || context.Closed || _disposed || !context.IsActiveRequest(update.Request)) return;
-        // Once a driver has been detached, even a late native callback cannot
-        // retain another value or revive the old subscription's queue.
-        if (context.Subscription != null && !ReferenceEquals(context.State.Subscription, context.Subscription))
-        {
-            context.Close();
-            return;
-        }
+        // An initial callback can arrive between publishing the context and
+        // assigning State.Subscription. Drain checks identity on the actor.
         lock (context.SyncRoot)
         {
             if (context.Closed || context.Fault != null) return;

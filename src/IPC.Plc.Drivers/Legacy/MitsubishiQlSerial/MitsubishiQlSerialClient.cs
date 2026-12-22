@@ -334,6 +334,7 @@ namespace IPC.Plc.Communication.MitsubishiQlSerial
         {
             lock (_channelLease.SyncRoot)
             {
+                _channelLease.ApplyTimeout();
             string requestData = BuildRequestData(command, subcommand, address, points, null);
             SendRequest(requestData);
             return ReadDataResponse();
@@ -344,6 +345,7 @@ namespace IPC.Plc.Communication.MitsubishiQlSerial
         {
             lock (_channelLease.SyncRoot)
             {
+                _channelLease.ApplyTimeout();
             string requestData = BuildRequestData(command, subcommand, address, points, data);
             SendRequest(requestData);
             ReadCompletionResponse();

@@ -129,6 +129,39 @@ namespace IPC.Runtime.Engine
             finally { EndOperation(); }
         }
 
+        private static string NormalizeWriteInput(PlcDataType type, string text)
+        {
+            bool array = PlcDataTypeHelper.IsArray(type);
+            PlcDataType scalar = array ? GetArrayElementDataType(type) : type;
+            bool bit = scalar is PlcDataType.Bool or PlcDataType.Coil or PlcDataType.DiscreteInput;
+            if (!array && !bit) return text;
+            string[] values;
+            if (array && text.TrimStart().StartsWith("[", StringComparison.Ordinal))
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(text);
+                values = doc.RootElement.EnumerateArray().Select(element =>
+                    element.ValueKind is System.Text.Json.JsonValueKind.Number or
+                        System.Text.Json.JsonValueKind.True or System.Text.Json.JsonValueKind.False
+                        ? element.GetRawText() : throw new FormatException("数组中只能包含数字或布尔值。")).ToArray();
+            }
+            else if (array)
+            {
+                if (text.Split(',', ';').Any(string.IsNullOrWhiteSpace))
+                    throw new FormatException("数组中不能包含空元素。");
+                values = SplitWriteValues(text);
+            }
+            else values = new[] { text.Trim() };
+            if (bit)
+            {
+                for (int i = 0; i < values.Length; i++)
+                {
+                    if (!IsValidBoolText(values[i])) throw new FormatException("布尔值无效。");
+                    values[i] = values[i].ToLowerInvariant() is "true" or "yes" or "on" or "1" ? "true" : "false";
+                }
+            }
+            return string.Join(",", values);
+        }
+
         private async Task<WriteTagResponse> WriteTagCoreAsync(WriteTagRequest request, CancellationToken stopping)
         {
             var requestContext = PlcWriteRequestContext.Capture();
@@ -162,7 +195,15 @@ namespace IPC.Runtime.Engine
                     "DataType does not match tag configuration. Requested: " + requestDataType + ", Configured: " + tag.DataType + ".");
             }
 
-            string valueText = BuildWriteValueText(request, tag);
+            string valueText;
+            try
+            {
+                valueText = NormalizeWriteInput(tag.DataType, BuildWriteValueText(request, tag));
+            }
+            catch (Exception ex) when (ex is FormatException or System.Text.Json.JsonException or ArgumentException)
+            {
+                return CreateWriteErrorResponse(request, ex.Message);
+            }
             string validationError;
             if (!TryValidateWriteValue(tag.DataType, valueText, tag.ElementCount, out validationError))
                 return CreateWriteErrorResponse(request, validationError);
@@ -195,6 +236,7 @@ namespace IPC.Runtime.Engine
                         GroupConfig? expectedGroup = currentGroup;
                         TagConfig expectedTag = currentTag;
                         bool dispatched = false;
+                        var delivery = new PlcWriteDelivery();
                         PlcHaWrite? frame = null;
                         WriteTagResponse WithExecution(WriteTagResponse response)
                         {
@@ -218,7 +260,7 @@ namespace IPC.Runtime.Engine
                                     ResolveTagAddress(currentDevice, currentTag), currentTag.DataType, currentTag.ElementCount,
                                     currentTag.ElementOffset, valueText, actorToken, CheckTarget, request.Origin, currentDevice.Name)
                                 : null;
-                            await WriteTagValueAsync(client, writeDeviceState, currentTag, valueText, actorToken, () =>
+                            await WriteTagValueAsync(client, writeDeviceState, currentTag, valueText, actorToken, delivery, () =>
                             {
                                 CheckTarget();
                                 dispatched = true;
@@ -231,11 +273,25 @@ namespace IPC.Runtime.Engine
                             // Finish cleanup in the same actor turn before the next command.
                             writeDeviceState.ProtocolCircuitBreaker.RecordFailure(ex.Message);
                             await DropDeviceConnectionAsync(writeDeviceState, ex.Message, CancellationToken.None).ConfigureAwait(false);
-                            return WithExecution(CreateWriteErrorResponse(request, ex.Message));
+                            // The caller accepts a lost acknowledgement. Keep it distinct from
+                            // a confirmed write, and never replace the live sample with the request.
+                            if (delivery.MissingReply(ex))
+                            {
+                                var assumed = CreateWriteRefreshWarningResponse(currentDevice, currentGroup, currentTag,
+                                    "请求已发出，未收到确认，按成功处理。请核对现场值，勿直接重试。 " + ex.Message);
+                                assumed.OutcomeUnknown = true;
+                                assumed.Quality = TagQuality.Uncertain.ToString();
+                                return WithExecution(assumed);
+                            }
+                            var failed = WithExecution(CreateWriteErrorResponse(request, ex.Message));
+                            failed.OutcomeUnknown = delivery.Sent || ex is PlcProtocolException { ErrorCode: "WRITE_UNKNOWN" };
+                            return failed;
                         }
                         catch (Exception ex)
                         {
-                            return WithExecution(CreateWriteErrorResponse(request, ex.Message));
+                            var failure = WithExecution(CreateWriteErrorResponse(request, ex.Message));
+                            failure.OutcomeUnknown = ex is PlcProtocolException { ErrorCode: "WRITE_UNKNOWN" };
+                            return failure;
                         }
                         writeDeviceState.ProtocolCircuitBreaker.RecordSuccess();
 
@@ -245,7 +301,16 @@ namespace IPC.Runtime.Engine
                             return WithExecution(CreateWriteRefreshWarningResponse(device, group, tag, "Write succeeded, but the tag configuration changed before its current value could be refreshed."));
                         if (CanRead(currentTag))
                         {
-                            (bool keepConnected, bool readSucceeded, _) = await ReadTagAsync(client, writeDeviceState, currentGroup, currentTag, runtimeGeneration, actorToken).ConfigureAwait(false);
+                            bool keepConnected, readSucceeded;
+                            try
+                            {
+                                (keepConnected, readSucceeded, _) = await ReadTagAsync(client, writeDeviceState, currentGroup, currentTag, runtimeGeneration, actorToken).ConfigureAwait(false);
+                            }
+                            catch (Exception ex)
+                            {
+                                return WithExecution(CreateWriteRefreshWarningResponse(currentDevice, currentGroup, currentTag,
+                                    "写入已确认，回读失败。" + ex.Message));
+                            }
                             if (!readSucceeded)
                             {
                                 string refreshError = keepConnected
@@ -263,6 +328,7 @@ namespace IPC.Runtime.Engine
                         return new WriteTagResponse
                         {
                             WriteExecution = frame?.Result(true),
+                            ReadBackSucceeded = CanRead(currentTag) && currentValue?.Success == true && IsCurrentGeneration(runtimeGeneration),
                             Success = true,
                             ChannelId = currentDevice.ChannelId,
                             ChannelName = GetChannelName(currentDevice.ChannelId),
@@ -519,6 +585,15 @@ namespace IPC.Runtime.Engine
             }
         }
 
+        // Caller holds _syncRoot. Do not release quarantined tags ahead of their probes.
+        private void ResumeSubscriptionPolling(DeviceRuntimeState state, DateTime now)
+        {
+            ForceReadableTagsDueNoLock(state, state.Config.Tags, now);
+            foreach (GroupConfig group in state.Config.Groups ?? new List<GroupConfig>())
+                if (group.Enabled) ForceReadableTagsDueNoLock(state, group.Tags, now);
+            state.NextPollUtc = now;
+        }
+
         private async ValueTask<bool> TryEnsureDeviceSubscriptionAsync(
             DeviceRuntimeState deviceState,
             IPlcClient client,
@@ -550,10 +625,12 @@ namespace IPC.Runtime.Engine
                     deviceState.DisposeSubscription();
                 }
                 deviceState.SubscriptionFingerprint = string.Empty;
+                deviceState.SubscriptionUnavailable = false;
+                deviceState.NextSubscriptionRetryUtc = DateTime.MinValue;
                 return false;
             }
 
-            PlcSubscriptionOptions options = CreateSubscriptionOptions(requests);
+            PlcSubscriptionOptions options = CreateSubscriptionOptions(requests, device);
             string fingerprint = CreateSubscriptionFingerprint(requests, options);
             if (deviceState.Subscription != null &&
                 deviceState.Subscription.IsActive &&
@@ -568,6 +645,8 @@ namespace IPC.Runtime.Engine
                 {
                     InvalidateSubscriptionDispatcher(deviceState);
                     deviceState.DisposeSubscription();
+                    lock (_syncRoot)
+                        ResumeSubscriptionPolling(deviceState, DateTime.UtcNow);
                     dispatch = new SubscriptionDispatchContext(deviceState, client, requests);
                     RegisterSubscriptionDispatcher(deviceState, dispatch);
                     SubscriptionDispatchContext callbackDispatch = dispatch;
@@ -578,9 +657,8 @@ namespace IPC.Runtime.Engine
                             EnqueueSubscriptionNotification(callbackDispatch, update);
                             return ValueTask.CompletedTask;
                         }, token),
-                        CancellationToken.None,
-                        PlcOperationTimeoutKind.Subscription,
-                        false).ConfigureAwait(false);
+                        cancellationToken,
+                        PlcOperationTimeoutKind.Subscription).ConfigureAwait(false);
                     lock (_syncRoot)
                     {
                         if (!IsCurrentDeviceState(deviceState) || !ReferenceEquals(deviceState.Client, client) ||
@@ -597,13 +675,14 @@ namespace IPC.Runtime.Engine
                 }
                 else
                 {
+                    // An SDK may issue the initial value synchronously during ApplyChanges.
+                    // Register the new routes first. On failure the whole context is retired.
+                    dispatch!.SetRequests(requests);
                     await ExecutePlcOperationAsync(
                         deviceState,
                         token => existingSubscription.UpdateAsync(requests, options, token),
-                        CancellationToken.None,
-                        PlcOperationTimeoutKind.Subscription,
-                        false).ConfigureAwait(false);
-                    dispatch!.SetRequests(requests);
+                        cancellationToken,
+                        PlcOperationTimeoutKind.Subscription).ConfigureAwait(false);
                 }
 
                 lock (_syncRoot)
@@ -613,7 +692,7 @@ namespace IPC.Runtime.Engine
                         !ReferenceEquals(FindSubscriptionDispatcher(deviceState), dispatch))
                         return false;
                     List<PlcSubscriptionRequest> currentRequests = BuildSubscriptionRequests(deviceState);
-                    string currentFingerprint = CreateSubscriptionFingerprint(currentRequests, CreateSubscriptionOptions(currentRequests));
+                    string currentFingerprint = CreateSubscriptionFingerprint(currentRequests, CreateSubscriptionOptions(currentRequests, deviceState.Config));
                     deviceState.SubscriptionFingerprint = string.Equals(fingerprint, currentFingerprint, StringComparison.Ordinal) ? fingerprint : string.Empty;
                     if (deviceState.SubscriptionFingerprint.Length == 0) deviceState.NextPollUtc = DateTime.UtcNow;
                     deviceState.SubscriptionUnavailable = false;
@@ -630,6 +709,8 @@ namespace IPC.Runtime.Engine
                 deviceState.SubscriptionUnavailable = true;
                 deviceState.LastSubscriptionError = ex.Message ?? string.Empty;
                 deviceState.NextSubscriptionRetryUtc = DateTime.UtcNow.AddMilliseconds(GetDeviceFailureRetryDelayMs(device));
+                lock (_syncRoot)
+                    if (IsCurrentDeviceState(deviceState)) ResumeSubscriptionPolling(deviceState, DateTime.UtcNow);
                 deviceState.LastTaskStatus = "SubscriptionFallback";
                 deviceState.LastTaskError = deviceState.LastSubscriptionError;
 
@@ -691,7 +772,7 @@ namespace IPC.Runtime.Engine
             }
         }
 
-        private static PlcSubscriptionOptions CreateSubscriptionOptions(IList<PlcSubscriptionRequest> requests)
+        private static PlcSubscriptionOptions CreateSubscriptionOptions(IList<PlcSubscriptionRequest> requests, DeviceConfig device)
         {
             int minInterval = 1000;
             bool hasInterval = false;
@@ -714,7 +795,8 @@ namespace IPC.Runtime.Engine
             {
                 PublishingIntervalMs = minInterval,
                 SamplingIntervalMs = minInterval,
-                QueueSize = 1,
+                QueueSize = device.Protocol == PlcProtocol.OpcUa
+                    ? Math.Min(1024, Math.Max(1, device.Connection?.OpcUaQueueSize ?? 16)) : 1,
                 DiscardOldest = true
             };
         }
@@ -793,6 +875,17 @@ namespace IPC.Runtime.Engine
                         return;
                     generation = GetCurrentRuntimeGeneration();
                     DateTime notificationUtc = sourceTimestampUtc ?? now;
+                    if (notificationUtc < definition.Runtime.IgnoreQueuedBeforeUtc) return;
+                    if (device.Protocol == PlcProtocol.OpcUa && update.SourceTimestampUtc.HasValue &&
+                        update.SourceTimestampUtc.Value < definition.Runtime.LastSourceTimestampUtc &&
+                        !IsConnectionFailureScope(update.FailureScope))
+                    {
+                        // May be a delayed packet or a server clock correction. Confirm
+                        // the latest value by a fresh active read before changing epoch.
+                        _nextReadUtcByTagId[tag.Id] = now;
+                        deviceState.NextPollUtc = now;
+                        return;
+                    }
                     if (notificationUtc > deviceState.LastSubscriptionNotificationUtc)
                         deviceState.LastSubscriptionNotificationUtc = notificationUtc;
                     if (!counted) { deviceState.TotalReads++; counted = true; }
@@ -820,13 +913,14 @@ namespace IPC.Runtime.Engine
                     if (!IsCurrentGeneration(generation)) continue;
                     if (!IsCurrentDeviceState(deviceState)) return;
                     bool connectionFailure = IsConnectionFailureScope(update.FailureScope);
-                    bool historical = update.SourceTimestampUtc.HasValue ? update.SourceTimestampUtc.Value < definition.Runtime.LastSourceTimestampUtc : sourceTimestampUtc.HasValue &&
+                    bool historical = !connectionFailure && (update.SourceTimestampUtc.HasValue ? update.SourceTimestampUtc.Value < definition.Runtime.LastSourceTimestampUtc : sourceTimestampUtc.HasValue &&
                         TryGetSnapshotById(device.ChannelId, device.Id, group?.Id ?? string.Empty, tag.Id, out TagValueSnapshot? current) &&
-                        current != null && current.Timestamp > sourceTimestampUtc.Value.ToLocalTime();
+                        current != null && current.Timestamp > sourceTimestampUtc.Value.ToLocalTime());
                     failureOperation = RecordReadFailureAsync(deviceState, group, tag, update.ErrorMessage,
                         connectionFailure, LooksLikeTimeoutMessage(update.ErrorMessage), connectionFailure,
                         update.FailureScope == PlcReadFailureScope.Tag, cancellationToken,
-                        runtimeGeneration: generation, readDefinition: definition, sourceTimestampUtc: sourceTimestampUtc, deviceTimestampUtc: update.SourceTimestampUtc);
+                        runtimeGeneration: generation, readDefinition: definition, sourceTimestampUtc: connectionFailure ? null : sourceTimestampUtc,
+                        deviceTimestampUtc: connectionFailure ? null : update.SourceTimestampUtc);
                     if (!historical) ScheduleNextRead(deviceState, group, tag, generation, true);
                 }
                 await failureOperation.ConfigureAwait(false);

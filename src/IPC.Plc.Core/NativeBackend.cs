@@ -170,7 +170,15 @@ internal sealed class NativeBackend
             GroupId = tag.GroupId, TagId = tag.Id, DataType = tag.DataType.ToString(),
             ValueText = valueText, Origin = "IPC.Plc.Core"
         }).ConfigureAwait(false);
-        return new WriteResult { Success = result.Success, Error = result.ErrorMessage };
+        return new WriteResult
+        {
+            Success = result.Success,
+            Error = result.ErrorMessage,
+            Outcome = result.OutcomeUnknown ? WriteOutcome.Unknown : result.Success ? WriteOutcome.Accepted : WriteOutcome.Failed,
+            ReadBackSucceeded = result.ReadBackSucceeded,
+            ReadBackValue = !result.ReadBackSucceeded ? null :
+                result.CurrentValue.Value is Array array ? array.Clone() : result.CurrentValue.Value
+        };
     }
 
     public async Task StopAsync()

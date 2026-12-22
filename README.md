@@ -86,3 +86,21 @@ cpu.AddTag("原始数据", "DB1.DBB20", PlcDataType.ByteArray, length: 16);
 ## 构建发行包
 
 在 Windows 上运行根目录的 `打包.ps1`，生成 `artifacts/packages` 下的三个 NuGet 包。发布新版本前请修改 Directory.Build.props 内的 Version，避免 NuGet 使用旧版本缓存。
+
+## 批量写入与通信确认
+
+在同一个已启动的 PlcManager 实例中注册可写点位后，可以一次提交多个点位。
+
+    var results = await manager.WriteManyAsync((speed, (short)120), (running, true));
+    foreach (var result in results)
+    {
+        Console.WriteLine($"{result.Outcome} {result.Error}");
+        if (result.ReadBackSucceeded) Console.WriteLine(result.ReadBackValue);
+    }
+
+- 按传入顺序逐点执行并返回结果，每项复用原有设备队列。允许部分成功，不保证使用同一个协议报文，也没有跨点事务或自动回滚。
+- WriteAsync 与 WriteManyAsync 都返回写入结果。Accepted 表示驱动接受了写入，ReadBackSucceeded 表示取得了有效回读值。需要确认实际控制效果时，请核对 ReadBackValue。请求已发出但未收到确认时，默认 Success=true、Outcome=Unknown，未回读，不能据此确认已执行。明确拒绝、未发出和无法判明是否已发出的失败不会按成功处理。请核对现场状态，避免重复执行。
+- OPC UA 点位必须匹配实际数据类型。String 的 length 为范围上限，偏移从 0 开始，写入仅修改输入字符覆盖的范围，拒绝空值和超长输入。服务器需要支持 IndexRange。ByteArray 写入前读取节点数据类型以区分 ByteString 和 Byte 数组。
+- OPC UA 通过设备连接参数 OpcUaQueueSize 设置每个监控项的请求队列长度，默认 16，范围 1 至 1024。服务器可调整实际队列和采样间隔。短于采样间隔的脉冲应在设备端锁存或计数。
+- MQTT 周期上报默认 60 秒过期。仅变化上报的场景，可在 DriverOptionsJson 中显式设置 mqttMaxValueAgeSeconds 为 0 以关闭过期检查。
+- 使用数值标量时请直接填写最终地址。Modbus RTU、ASCII 从站号为 1 至 247，TCP、UDP 若需使用其他有效单元标识，请显式设置 modbusUnitId。

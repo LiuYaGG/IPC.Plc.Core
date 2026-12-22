@@ -56,8 +56,20 @@ public sealed class PlcStatus : EventArgs
     internal PlcStatus Copy() => (PlcStatus)MemberwiseClone();
 }
 
+public enum WriteOutcome
+{
+    Failed,
+    Accepted,
+    Unknown
+}
+
 public sealed class WriteResult
 {
+    /// <summary>Unknown 表示写入可能已执行，不应盲目重试。</summary>
+    public WriteOutcome Outcome { get; internal set; }
+    /// <summary>仅表示写入后读到了有效值，不代表该值一定与目标相等。</summary>
+    public bool ReadBackSucceeded { get; internal set; }
+    public object? ReadBackValue { get; internal set; }
     public bool Success { get; set; }
     public string Error { get; set; } = "";
 }

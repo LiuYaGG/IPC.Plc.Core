@@ -128,6 +128,44 @@ public sealed partial class PlcManager : IDisposable, IAsyncDisposable
         return session.Backend.WriteAsync(tag.Id, text);
     }
 
+    /// <summary>
+    /// 按传入顺序逐项写入，复用单点权限、设备队列及回读。结果与输入一一对应。
+    /// 非原子操作，不回滚，失败不重试。配置变更后不会向新的运行会话续写。
+    /// </summary>
+    public async Task<WriteResult[]> WriteManyAsync(params (PlcTag Tag, object Value)[] writes)
+    {
+        if (writes == null) throw new ArgumentNullException(nameof(writes));
+        if (writes.Length == 0) return Array.Empty<WriteResult>();
+        var session = RequireSession();
+        var plan = session.Active;
+        var results = new WriteResult[writes.Length];
+        var items = new (string Id, string Text)[writes.Length];
+        // Snapshot caller-owned arrays before the first await.
+        for (int i = 0; i < writes.Length; i++)
+        {
+            var (tag, value) = writes[i];
+            if (tag == null || !plan.Tags.TryGetValue(tag.Id, out var registered) || !ReferenceEquals(registered, tag))
+            {
+                results[i] = new WriteResult { Error = "点位未注册或不属于当前采集实例。" };
+                continue;
+            }
+            try { items[i] = (tag.Id, PlcTag.FormatWrite(value)); }
+            catch (Exception ex) { results[i] = new WriteResult { Error = ex.Message }; }
+        }
+        for (int i = 0; i < items.Length; i++)
+        {
+            if (results[i] != null) continue;
+            if (!ReferenceEquals(_session, session) || !session.Running || !ReferenceEquals(session.Active, plan))
+            {
+                results[i] = new WriteResult { Error = "采集已停止或配置已变更，未执行该项。" };
+                continue;
+            }
+            try { results[i] = await session.Backend.WriteAsync(items[i].Id, items[i].Text).ConfigureAwait(false); }
+            catch (Exception ex) { results[i] = new WriteResult { Outcome = WriteOutcome.Unknown, Error = ex.Message }; }
+        }
+        return results;
+    }
+
     public Task StopAsync() => CloseAsync(false);
 
     private async Task EndSessionAsync()

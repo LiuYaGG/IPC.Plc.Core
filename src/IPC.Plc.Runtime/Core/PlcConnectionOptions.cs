@@ -72,7 +72,21 @@ namespace IPC.Plc.Communication.Core
         public PlcProtocol Protocol { get; set; }
         public string Host { get; set; }
         public int Port { get; set; }
-        public int Rack { get; set; }
+        // An omitted Modbus station defaults to one. Explicit zero must not silently target station one.
+        private int? _rack;
+        public int Rack
+        {
+            get => _rack ?? (UsesModbusStation() ? 1 : 0);
+            set => _rack = value;
+        }
+
+        private bool UsesModbusStation() =>
+            Protocol is PlcProtocol.ModbusTcp or PlcProtocol.ModbusUdp or PlcProtocol.ModbusRtu or PlcProtocol.ModbusAscii ||
+            string.Equals(DriverId, "builtin.modbus-tcp", System.StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(DriverId, "builtin.modbus-udp", System.StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(DriverId, "legacy.modbus-rtu", System.StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(DriverId, "legacy.modbus-ascii", System.StringComparison.OrdinalIgnoreCase);
+
         public int Slot { get; set; }
         public int TimeoutMilliseconds { get; set; }
         public PlcWordOrder WordOrder { get; set; }
@@ -85,6 +99,7 @@ namespace IPC.Plc.Communication.Core
         public string OpcUaSecurityPolicy { get; set; }
         public string OpcUaMessageSecurityMode { get; set; }
         public bool OpcUaAutoTrustServerCertificate { get; set; }
+        public int OpcUaQueueSize { get; set; } = 16;
         public string OpcDaServerProgId { get; set; }
         public string OpcDaGroupName { get; set; }
         public string DriverId { get; set; }

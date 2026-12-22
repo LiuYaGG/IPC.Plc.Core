@@ -332,6 +332,7 @@ namespace IPC.Plc.Communication.MitsubishiSerial
         {
             lock (_channelLease.SyncRoot)
             {
+                _channelLease.ApplyTimeout();
             string body = command + address.DeviceCode + address.DeviceNumber.ToString("X4", CultureInfo.InvariantCulture) + points.ToString("X2", CultureInfo.InvariantCulture) + (data ?? string.Empty);
             byte[] frame = BuildFrame(body);
             _serialPort.DiscardInBuffer();

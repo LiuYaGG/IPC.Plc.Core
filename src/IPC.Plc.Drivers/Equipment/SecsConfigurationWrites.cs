@@ -103,7 +103,11 @@ internal sealed partial class SecsClient
         try
         {
             bool array = PlcDataTypeHelper.IsArray(type);
-            JsonElement json = array ? JsonSerializer.Deserialize<JsonElement>(text) : JsonSerializer.SerializeToElement(text);
+            // PlcTag serializes typed arrays as invariant CSV. Direct calls also accept JSON.
+            JsonElement json = !array ? JsonSerializer.SerializeToElement(text)
+                : text.TrimStart().StartsWith("[", StringComparison.Ordinal)
+                    ? JsonSerializer.Deserialize<JsonElement>(text)
+                    : JsonSerializer.SerializeToElement(text.Split(',').Select(part => part.Trim()).ToArray());
             if (array && (json.ValueKind != JsonValueKind.Array || json.GetArrayLength() is < 1 or > 4096))
                 throw new PlcTagException("常量数组应包含 1 至 4096 个元素。");
             var parsed = new EventSample(json, DateTime.UtcNow).Read("", type, array ? json.GetArrayLength() : 1, 0).Value;
@@ -120,6 +124,6 @@ internal sealed partial class SecsClient
                 _ => throw new PlcTagException("设备常量的数据类型或数值无效。")
             };
         }
-        catch (JsonException) { throw new PlcTagException("设备常量数组需使用 JSON 数组。"); }
+        catch (JsonException) { throw new PlcTagException("设备常量数组需使用逗号分隔的数值或 JSON 数组。"); }
     }
 }

@@ -60,7 +60,8 @@ public enum WriteOutcome
 {
     Failed,
     Accepted,
-    Unknown
+    Unknown,
+    Canceled
 }
 
 public sealed class WriteResult

@@ -40,7 +40,7 @@ namespace IPC.Plc.Communication.OpcUa
     
     
     
-    public sealed class OpcUaClient : IPlcStringWriter, IPlcClient, IPlcBatchReadClient, IAsyncPlcClient, IAsyncPlcBatchReadClient, IAsyncPlcSubscriptionClient
+    public sealed partial class OpcUaClient : IPlcStringWriter, IPlcClient, IPlcBatchReadClient, IAsyncPlcClient, IAsyncPlcBatchReadClient, IAsyncPlcSubscriptionClient, IAsyncPlcBatchWriteClient
     {
         private const int DefaultMaxNodesPerBatchRead = 128;
 
@@ -82,6 +82,7 @@ namespace IPC.Plc.Communication.OpcUa
                 security.SecurityPolicyUri);
             _connected = _session != null && _session.Connected;
             _maxNodesPerBatchRead = ReadServerOperationLimit("i=11705", DefaultMaxNodesPerBatchRead);
+            _maxNodesPerWrite = Math.Min(128, ReadServerOperationLimit("i=11707", 128));
             _maxMonitoredItemsPerCall = ReadServerOperationLimit("i=11714", 1000);
         }
 
@@ -410,6 +411,14 @@ namespace IPC.Plc.Communication.OpcUa
                     Value = new DataValue(variant)
                 }
             };
+            var response = await SendWriteAsync(nodes, cancellationToken).ConfigureAwait(false);
+            if (WriteError(address, response.Results[0]) is { } error) throw error;
+        }
+
+        private async ValueTask<WriteResponse> SendWriteAsync(WriteValueCollection nodes, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            await PlcHaWrite.BeforeSegmentAsync().ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             WriteResponse response;
             bool submitted = false;
@@ -420,7 +429,7 @@ namespace IPC.Plc.Communication.OpcUa
                 response = await pending.ConfigureAwait(false);
                 ClientBase.ValidateResponse(response.Results, nodes);
                 ClientBase.ValidateDiagnosticInfos(response.DiagnosticInfos, nodes);
-                if (response.Results.Count != 1) throw new InvalidOperationException("Missing OPC UA write result.");
+                if (response.Results.Count != nodes.Count) throw new InvalidOperationException("Missing OPC UA write result.");
             }
             catch (ServiceResultException ex) when (ClassifyStatus(ex.StatusCode) == PlcReadFailureScope.Tag &&
                 ex.StatusCode != StatusCodes.BadRequestTimeout)
@@ -435,11 +444,16 @@ namespace IPC.Plc.Communication.OpcUa
                 throw new PlcProtocolException(PlcReadFailureScope.Transport, "OPC UA 写入未确认。" + ex.Message,
                     noReply ? "WRITE_NO_REPLY" : "WRITE_UNKNOWN", ex);
             }
-            StatusCode status = response.Results[0];
+            return response;
+        }
+
+        private static Exception? WriteError(string address, StatusCode status)
+        {
             if (StatusCode.IsUncertain(status) || status.Code == StatusCodes.GoodCompletesAsynchronously)
-                throw new PlcProtocolException(PlcReadFailureScope.Tag, "OPC UA 写入未确认: " + status, "WRITE_UNKNOWN");
+                return new PlcProtocolException(PlcReadFailureScope.Tag, "OPC UA 写入未确认: " + status, "WRITE_UNKNOWN");
             if (!StatusCode.IsGood(status))
-                throw new PlcProtocolException(ClassifyStatus(status), "OPC UA write failed for " + address + ": " + status, status.ToString());
+                return new PlcProtocolException(ClassifyStatus(status), "OPC UA write failed for " + address + ": " + status, status.ToString());
+            return null;
         }
 
         public void Dispose()
@@ -662,10 +676,12 @@ namespace IPC.Plc.Communication.OpcUa
                 PlcDataType.UInt64 => typeof(ulong),
                 PlcDataType.Float => typeof(float),
                 PlcDataType.Double => typeof(double),
+                PlcDataType.DateTime => typeof(DateTime),
                 PlcDataType.String => typeof(string),
                 _ => throw new PlcTagException("Unsupported OPC UA type: " + dataType)
             };
-            if (!array && value != null && value.GetType() == expected) return value;
+            if (!array && value != null && value.GetType() == expected)
+                return dataType == PlcDataType.DateTime ? PlcTemporal.FromOpcDateTime(value) : value;
             if (array && value is IList items && items.Count == elementCount)
             {
                 if (value.GetType() == expected.MakeArrayType()) return ((Array)value).Clone();
@@ -701,6 +717,8 @@ namespace IPC.Plc.Communication.OpcUa
 
         private static object ParseValue(PlcDataType dataType, string valueText)
         {
+            if (dataType == PlcDataType.DateTime)
+                return DateTime.SpecifyKind(PlcTemporal.ToOpcDateTime(valueText), DateTimeKind.Utc);
             if (PlcDataTypeHelper.IsArray(dataType))
             {
                 string[] parts = string.IsNullOrWhiteSpace(valueText)

@@ -67,6 +67,11 @@ namespace IPC.Plc.Communication.Cip
                 case PlcDataType.UInt32:
                     Require(data, 4);
                     return BitConverter.ToUInt32(data, 0);
+                case PlcDataType.Time:
+                case PlcDataType.LongTime:
+                case PlcDataType.DateTime:
+                    Require(data, 8);
+                    return CipTemporalCodec.Decode(requestedType, BitConverter.ToInt64(data, 0));
                 case PlcDataType.Int64:
                     Require(data, 8);
                     return BitConverter.ToInt64(data, 0);
@@ -150,6 +155,10 @@ namespace IPC.Plc.Communication.Cip
                     return BitConverter.GetBytes(int.Parse(text, CultureInfo.InvariantCulture));
                 case PlcDataType.UInt32:
                     return BitConverter.GetBytes(uint.Parse(text, CultureInfo.InvariantCulture));
+                case PlcDataType.Time:
+                case PlcDataType.LongTime:
+                case PlcDataType.DateTime:
+                    return BitConverter.GetBytes(CipTemporalCodec.Encode(dataType, text));
                 case PlcDataType.Int64:
                     return BitConverter.GetBytes(long.Parse(text, CultureInfo.InvariantCulture));
                 case PlcDataType.UInt64:

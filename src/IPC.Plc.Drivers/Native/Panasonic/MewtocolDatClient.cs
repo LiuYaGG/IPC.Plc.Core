@@ -6,6 +6,8 @@ namespace IPC.Plc.Drivers.Native.Panasonic;
 internal sealed class MewtocolDatClient(PlcConnectionOptions options) : NativeBlockClient(options, "MEWTOCOL-DAT", true)
 {
     private readonly DatSettings settings = DatSettings.Parse(options);
+    // Unaligned bit ranges use multiple single-bit exchanges. Only merge entire words.
+    protected override int MaxWriteUnits(NativeReadRange range) => range.UnitBytes == 2 ? range.MaxReadUnits : 0;
     protected override int LocalPort => settings.LocalPort;
     protected override NativeReadRange Parse(string address, PlcDataType type, int count, int offset) =>
         DatArea.Parse(address, type, count, offset, settings.MaxWords);

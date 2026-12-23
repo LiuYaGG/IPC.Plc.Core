@@ -48,6 +48,7 @@ public sealed record TagAddressFootprint(string Area, long Start, long End, bool
             {
                 PlcDataType.Bool or PlcDataType.BoolArray => count,
                 PlcDataType.String => (count + 2L) * 8,
+                _ when PlcTemporal.IsTemporal(type) => PlcTemporal.GetS7Size(type, device.Connection) * 8L,
                 _ => (long)PlcDataTypeHelper.GetElementSize(type) * count * 8
             };
             if (result.ReadPosition + length > (1L << 24)) throw new FormatException("数据范围超出 S7 地址空间。");

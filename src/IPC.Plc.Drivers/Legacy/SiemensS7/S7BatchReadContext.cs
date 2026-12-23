@@ -8,6 +8,7 @@ namespace IPC.Plc.Communication.SiemensS7
 {
     internal sealed class S7BatchReadContext
     {
+        public PlcConnectionOptions Options { get; set; }
         public Func<string, PlcDataType, int, S7Address> BuildAddress { get; set; }
         public Func<S7Address, int, byte[]> ReadBytes { get; set; }
         public Func<PlcDataType, string> GetTypeName { get; set; }
@@ -16,6 +17,7 @@ namespace IPC.Plc.Communication.SiemensS7
 
     internal sealed class S7AsyncBatchReadContext
     {
+        public PlcConnectionOptions Options { get; set; }
         public Func<string, PlcDataType, int, S7Address> BuildAddress { get; set; }
         public Func<S7Address, int, CancellationToken, ValueTask<byte[]>> ReadBytesAsync { get; set; }
         public Func<PlcDataType, string> GetTypeName { get; set; }

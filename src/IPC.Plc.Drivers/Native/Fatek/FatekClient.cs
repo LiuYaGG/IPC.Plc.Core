@@ -4,7 +4,7 @@ using IPC.Plc.Communication.Core;
 
 namespace IPC.Plc.Drivers.Native.Fatek;
 
-internal sealed partial class FatekClient : NativeTcpClient, IPlcBatchReadClient, IAsyncPlcBatchReadClient
+internal sealed partial class FatekClient : NativeTcpClient, IPlcBatchReadClient, IAsyncPlcBatchReadClient, IAsyncPlcBatchWriteClient
 {
     private readonly int station;
     private static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
@@ -33,11 +33,14 @@ internal sealed partial class FatekClient : NativeTcpClient, IPlcBatchReadClient
         return Result(dataType, array!);
     }
 
-    public override async ValueTask WriteAsync(string address, PlcDataType dataType, string valueText, int elementOffset, CancellationToken cancellationToken)
-    {
-        var values = PlcDataTypeHelper.IsArray(dataType)
+    private static string[] SplitValues(PlcDataType dataType, string valueText) =>
+        PlcDataTypeHelper.IsArray(dataType)
             ? valueText.Split([',', ';', ' ', '\r', '\n', '\t'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             : new[] { valueText.Trim() };
+
+    public override async ValueTask WriteAsync(string address, PlcDataType dataType, string valueText, int elementOffset, CancellationToken cancellationToken)
+    {
+        var values = SplitValues(dataType, valueText);
         var point = FatekAddress.Parse(address, dataType, values.Length, elementOffset);
         if (point.Area == "X")
             throw new FormatException("永宏 X 输入触点只读。");
@@ -45,9 +48,70 @@ internal sealed partial class FatekClient : NativeTcpClient, IPlcBatchReadClient
         // Validate the complete value before sending the first chunk of a large write.
         var payload = new StringBuilder(values.Length * point.Width);
         foreach (var value in values) payload.Append(Encode(value, dataType));
-        for (int i = 0; i < values.Length;)
+        await WritePayloadAsync(point, elementOffset, values.Length, payload, cancellationToken).ConfigureAwait(false);
+    }
+
+    public int GetBatchWriteCount(IReadOnlyList<PlcBatchWriteRequest> requests, int start)
+    {
+        if (requests == null) throw new ArgumentNullException(nameof(requests));
+        if ((uint)start >= (uint)requests.Count) throw new ArgumentOutOfRangeException(nameof(start));
+        return Math.Max(1, PlanWrite(requests, start).Count);
+    }
+
+    public async ValueTask<IReadOnlyList<Exception?>> WriteManyAsync(IReadOnlyList<PlcBatchWriteRequest> requests,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (requests == null) throw new ArgumentNullException(nameof(requests));
+        var (first, elements, payload, count) = PlanWrite(requests, 0);
+        if (count < 2 || count != requests.Count)
+            throw new ArgumentException("永宏批写要求同区、同宽、地址连续且不超过单帧上限。", nameof(requests));
+        await WritePayloadAsync(first, 0, elements, payload, cancellationToken).ConfigureAwait(false);
+        return new Exception?[count];
+    }
+
+    private static (FatekAddress First, int Elements, StringBuilder Payload, int Count) PlanWrite(
+        IReadOnlyList<PlcBatchWriteRequest> requests, int start)
+    {
+        FatekAddress first = default;
+        int elements = 0, count = 0;
+        var payload = new StringBuilder();
+        for (int i = start; i < requests.Count; i++)
         {
-            int length = Math.Min(values.Length - i, point.MaxElementsPerFrame);
+            var item = requests[i];
+            if (item?.ValueText == null) break;
+            try
+            {
+                var point = FatekAddress.Parse(item.Address, item.DataType, item.ElementCount, item.ElementOffset);
+                if (point.Area == "X" || item.ElementCount > point.MaxElementsPerFrame - elements) break;
+                // The double-register prefix selects a two-word stride. Normalize the offset once.
+                int position = point.Base + item.ElementOffset * point.Words;
+                if (count == 0) first = point with { Base = position };
+                else if (point.Area != first.Area || point.Words != first.Words ||
+                    position != first.Base + elements * first.Words) break;
+                var values = SplitValues(item.DataType, item.ValueText);
+                if (values.Length != item.ElementCount) break;
+                foreach (var value in values) payload.Append(Encode(value, item.DataType));
+                elements += values.Length;
+                count++;
+            }
+            catch (Exception error) when (error is FormatException or OverflowException or NotSupportedException)
+            {
+                // Discard a partially encoded array and let the original single write report the error.
+                payload.Length = elements * first.Width;
+                break;
+            }
+        }
+        return (first, elements, payload, count);
+    }
+
+    private async ValueTask WritePayloadAsync(FatekAddress point, int elementOffset, int count, StringBuilder payload,
+        CancellationToken cancellationToken)
+    {
+        for (int i = 0; i < count;)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            int length = Math.Min(count - i, point.MaxElementsPerFrame);
             string body = CountHex(length) + point.At(elementOffset + i) + payload.ToString(i * point.Width, length * point.Width);
             await RequestAsync(point.IsBit ? "45" : "47", body, 0, true, cancellationToken).ConfigureAwait(false);
             i += length;

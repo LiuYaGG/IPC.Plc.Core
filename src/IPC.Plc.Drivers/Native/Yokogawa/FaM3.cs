@@ -35,8 +35,12 @@ public sealed class FaM3Driver() : NativeProtocolDriver("native.yokogawa-fam3", 
     }
 }
 
-internal sealed class FaM3Client(PlcConnectionOptions options) : NativeTcpClient(options, supportsUdp: true), IPlcBatchReadClient, IAsyncPlcBatchReadClient
+internal sealed class FaM3Client(PlcConnectionOptions options) : NativeRangeWriteClient(options, supportsUdp: true), IPlcBatchReadClient, IAsyncPlcBatchReadClient
 {
+    protected override NativeReadRange GetWriteRange(string address, PlcDataType type, int count, int offset) =>
+        Parse(address, type, count, offset, ascii);
+    protected override int MaxWriteUnits(NativeReadRange range) =>
+        range.Area is "X" or "TS" or "CS" ? 0 : range.MaxReadUnits;
     private readonly byte cpu = options.Rack is >= 1 and <= 4 ? (byte)options.Rack : throw new ArgumentException("FA-M3 CPU No. must be 1–4.");
     private readonly bool ascii = FaM3Ascii.IsEnabled(options);
     // F3LE01 higher-level link, IM 34M6P41-01E ch. 3. Only data access commands are used.

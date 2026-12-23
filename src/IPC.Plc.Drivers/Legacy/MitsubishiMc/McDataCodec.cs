@@ -86,6 +86,9 @@ namespace IPC.Plc.Communication.MitsubishiMc
                 case PlcDataType.Int32:
                     Require(data, 4);
                     return BitConverter.ToInt32(data, 0);
+                case PlcDataType.Time:
+                    Require(data, 4);
+                    return PlcTemporal.FormatDuration(BitConverter.ToInt32(data, 0) * 1000000m);
                 case PlcDataType.UInt32:
                     Require(data, 4);
                     return BitConverter.ToUInt32(data, 0);
@@ -143,6 +146,8 @@ namespace IPC.Plc.Communication.MitsubishiMc
                     return BitConverter.GetBytes(ushort.Parse(text, CultureInfo.InvariantCulture));
                 case PlcDataType.Int32:
                     return BitConverter.GetBytes(int.Parse(text, CultureInfo.InvariantCulture));
+                case PlcDataType.Time:
+                    return BitConverter.GetBytes(checked((int)PlcTemporal.ToUnits(dataType, text, 1000000m)));
                 case PlcDataType.UInt32:
                     return BitConverter.GetBytes(uint.Parse(text, CultureInfo.InvariantCulture));
                 case PlcDataType.Int64:

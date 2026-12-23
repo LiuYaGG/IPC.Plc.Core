@@ -34,6 +34,9 @@ namespace IPC.Plc.Communication.Core
                         {
                             "Auto", "S7-200 SMART", "S7-300", "S7-400", "S7-1200", "S7-1500", "LOGO!"
                         }, false), "控制器"),
+                        InGroup(WithHelp(Select("driverOptions.DateTimeFormat", "日期时间格式", "Auto",
+                            new[] { "Auto", "DT", "DTL" }, false),
+                            "Auto 根据 CPU 系列选择格式。S7-1200/1500 默认使用 DTL（12 字节），S7-300/400 或未指定系列时使用 DT（8 字节）。请与 PLC 中声明的类型一致。"), "控制器"),
                         InGroup(Number("rack", "Rack", "0", 0, 7, string.Empty), "控制器"),
                         InGroup(Number("slot", "Slot", "1", 0, 31, string.Empty), "控制器"),
                         InGroup(Select("driverOptions.s7TsapMode", "TSAP模式", "RackSlot", new[] { "RackSlot", "Custom" }, false), "S7连接"),
@@ -73,7 +76,12 @@ namespace IPC.Plc.Communication.Core
                 case PlcProtocol.RockwellCip:
                     return Network("127.0.0.1", "44818", false, new[]
                     {
-                          InGroup(Select("driverOptions.controllerProfile", "控制器档案", "Logix", new[] { "Logix", "Micro800", "Generic" }, false), "EtherNet/IP设备"),
+                        InGroup(Select("driverOptions.controllerProfile", "控制器档案", "Logix", new[] { "Logix", "Micro800", "Generic" }, false), "EtherNet/IP设备"),
+                        InGroup(WithHelp(Select("driverOptions.ControllerFamily", "Logix 控制器系列", "Auto",
+                            new[] { "Auto", "5380", "5480", "5580", "5590" }, false),
+                            "使用 Logix 时间类型时请选择实际系列，Auto 表示未指定。"), "AB控制器"),
+                        InGroup(WithHelp(Number("driverOptions.FirmwareMajor", "固件主版本", "0", 0, 255, string.Empty),
+                            "0 表示未指定。仅支持的 Logix 系列且固件主版本不低于 34 时启用 Time、LongTime 和 DateTime。"), "AB控制器"),
                         InGroup(Number("slot", "CPU Slot", "0", 0, 255, string.Empty), "AB控制器"),
                         InGroup(Select("driverOptions.cipRouteMode", "路由模式", "Slot", new[] { "Slot", "Direct", "Custom" }, false), "CIP路由"),
                         InGroup(TextArea(
@@ -164,6 +172,7 @@ namespace IPC.Plc.Communication.Core
                     return Network("127.0.0.1", "5001", true, new[]
                     {
                         InGroup(Select("driverOptions.controllerProfile", "PLC系列", "A/FX3", new[] { "A/FX3", "A", "FX3", "Q兼容1E", "FX5兼容1E" }, false), "三菱控制器"),
+                        InGroup(Select("driverOptions.mcDataCode", "数据编码", "Binary", new[] { "Binary", "ASCII" }, false), "MC 1E帧"),
                         InGroup(Number("driverOptions.mcMaxBatchGapPoints", "批读允许间隔", "2", 0, 64, "点"), "批读优化")
                     });
                 case PlcProtocol.OmronFins:

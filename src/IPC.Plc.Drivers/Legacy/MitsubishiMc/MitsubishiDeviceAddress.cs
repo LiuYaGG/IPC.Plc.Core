@@ -6,6 +6,7 @@ namespace IPC.Plc.Communication.MitsubishiMc
 {
     internal interface IMitsubishiDeviceAddress<T>
     {
+        string DeviceName { get; }
         int DeviceNumber { get; }
         int MaximumDeviceNumber { get; }
         bool IsBitDevice { get; }

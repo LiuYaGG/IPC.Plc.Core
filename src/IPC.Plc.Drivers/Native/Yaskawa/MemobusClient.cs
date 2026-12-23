@@ -3,8 +3,12 @@ using IPC.Plc.Communication.Core;
 
 namespace IPC.Plc.Drivers.Native.Yaskawa;
 
-internal sealed class MemobusClient : NativeTcpClient, IPlcBatchReadClient, IAsyncPlcBatchReadClient
+internal sealed class MemobusClient : NativeRangeWriteClient, IPlcBatchReadClient, IAsyncPlcBatchReadClient
 {
+    protected override NativeReadRange GetWriteRange(string address, PlcDataType type, int count, int offset) =>
+        YaskawaMemobusDriver.Parse(address, type, count, offset);
+    protected override int MaxWriteUnits(NativeReadRange range) =>
+        range.Area is "IR" or "INPUT" ? 0 : range.UnitBytes == 1 ? 800 : 504;
     private readonly byte _cpu;
     private readonly SemaphoreSlim _sequenceGate = new(1);
     private byte _sequence;

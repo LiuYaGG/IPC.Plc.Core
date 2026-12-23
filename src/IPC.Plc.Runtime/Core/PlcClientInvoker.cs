@@ -8,12 +8,21 @@ namespace IPC.Plc.Communication.Core
     public static class PlcClientInvoker
     {
         private static readonly BoundedSynchronousIoExecutor SynchronousExecutor =
-            new BoundedSynchronousIoExecutor(
+            CreateExecutor(
                 Math.Clamp(Environment.ProcessorCount, 4, 16),
                 1024);
         private static readonly BoundedSynchronousIoExecutor RecoveryExecutor =
-            new BoundedSynchronousIoExecutor(4, 256, "PLC recovery I/O", false);
+            CreateExecutor(4, 256, "PLC recovery I/O");
         private static readonly AsyncLocal<bool> RecoveryIo = new AsyncLocal<bool>();
+
+        // Long-lived workers must not inherit the first caller's write scopes.
+        private static BoundedSynchronousIoExecutor CreateExecutor(int workers, int capacity, string name = "PLC synchronous I/O")
+        {
+            if (ExecutionContext.IsFlowSuppressed())
+                return new BoundedSynchronousIoExecutor(workers, capacity, name, false);
+            using (ExecutionContext.SuppressFlow())
+                return new BoundedSynchronousIoExecutor(workers, capacity, name, false);
+        }
 
         internal static IDisposable BeginRecoveryProbe() => new RecoveryScope();
 
@@ -142,7 +151,7 @@ namespace IPC.Plc.Communication.Core
             if (client is IAsyncPlcClient asyncClient)
                 return asyncClient.WriteAsync(address, dataType, valueText, elementOffset, cancellationToken);
 
-            return InvokeSynchronousAsync(
+            return InvokeSynchronousWriteAsync(
                 () => client.Write(address, dataType, valueText, elementOffset),
                 cancellationToken);
         }
@@ -163,6 +172,15 @@ namespace IPC.Plc.Communication.Core
                 return InvokeSynchronousAsync(() => batchClient.ReadMany(requests), cancellationToken);
 
             throw new NotSupportedException($"PLC client '{client.Protocol}' does not support batch read.");
+        }
+
+        /// <summary>同步写在队列和发送前可取消，收到确认后保留执行结果并释放通道。</summary>
+        public static ValueTask InvokeSynchronousWriteAsync(Action operation, CancellationToken cancellationToken = default)
+        {
+            if (operation is null) throw new ArgumentNullException(nameof(operation));
+            cancellationToken.ThrowIfCancellationRequested();
+            var executor = RecoveryIo.Value ? RecoveryExecutor : SynchronousExecutor;
+            return executor.InvokeAsync(PlcHaWrite.BindSynchronousWrite(operation, cancellationToken), cancellationToken);
         }
 
         public static async ValueTask InvokeSynchronousAsync(

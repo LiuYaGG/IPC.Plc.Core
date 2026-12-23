@@ -243,7 +243,7 @@ namespace IPC.Plc.Communication.SiemensS7
                 int offset = item.StartByte - segmentStart;
                 byte[] itemData = new byte[item.ByteCount];
                 Buffer.BlockCopy(data, offset, itemData, 0, itemData.Length);
-                object value = S7DataCodec.Decode(item.Request.DataType, itemData, item.BitOffset, item.ValueCount);
+                object value = S7DataCodec.DecodeForDevice(item.Request.DataType, itemData, item.BitOffset, item.ValueCount, context.Options);
                 return PlcBatchReadResult.FromSuccess(item.Request, new PlcReadResult(0, context.GetTypeName(item.Request.DataType), value));
             }
             catch (Exception ex)
@@ -259,7 +259,7 @@ namespace IPC.Plc.Communication.SiemensS7
                 int offset = item.StartByte - segmentStart;
                 byte[] itemData = new byte[item.ByteCount];
                 Buffer.BlockCopy(data, offset, itemData, 0, itemData.Length);
-                object value = S7DataCodec.Decode(item.Request.DataType, itemData, item.BitOffset, item.ValueCount);
+                object value = S7DataCodec.DecodeForDevice(item.Request.DataType, itemData, item.BitOffset, item.ValueCount, context.Options);
                 return PlcBatchReadResult.FromSuccess(item.Request, new PlcReadResult(0, context.GetTypeName(item.Request.DataType), value));
             }
             catch (Exception ex)

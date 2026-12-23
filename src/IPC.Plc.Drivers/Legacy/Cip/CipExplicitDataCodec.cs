@@ -20,6 +20,7 @@ namespace IPC.Plc.Communication.Cip
                 throw new ArgumentOutOfRangeException(nameof(elementCount));
             if (elementOffset < 0)
                 throw new ArgumentOutOfRangeException(nameof(elementOffset));
+            PlcTemporal.EnsureSupported(PlcProtocol.EtherNetIp, dataType, null);
 
             if (dataType == PlcDataType.String)
             {
@@ -44,6 +45,7 @@ namespace IPC.Plc.Communication.Cip
 
         public static byte[] Encode(PlcDataType dataType, string valueText, int elementOffset)
         {
+            PlcTemporal.EnsureSupported(PlcProtocol.EtherNetIp, dataType, null);
             if (elementOffset != 0)
                 throw new ArgumentException("Set_Attribute_Single 只能写入完整属性，元素偏移必须为 0。", nameof(elementOffset));
 

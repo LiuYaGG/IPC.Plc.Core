@@ -18,6 +18,7 @@ public sealed class NModbusMasterAdapter : IModbusMasterAdapter
     private readonly int _timeoutMilliseconds;
     private readonly byte _unitId;
     private readonly ModbusDriverOptions _options;
+    private readonly System.Net.Sockets.TcpClient? _tcp;
     private readonly SemaphoreSlim _operationLock;
     private readonly bool _ownsMaster;
     private readonly bool _ownsOperationLock;
@@ -28,9 +29,11 @@ public sealed class NModbusMasterAdapter : IModbusMasterAdapter
     {
     }
 
-    internal NModbusMasterAdapter(IModbusMaster master, byte unitId, int timeoutMilliseconds, ModbusDriverOptions options)
+    internal NModbusMasterAdapter(IModbusMaster master, byte unitId, int timeoutMilliseconds, ModbusDriverOptions options,
+        System.Net.Sockets.TcpClient? tcp = null)
         : this(master, unitId, timeoutMilliseconds, new SemaphoreSlim(1, 1), true, true, options)
     {
+        _tcp = tcp;
     }
 
     private NModbusMasterAdapter(
@@ -199,6 +202,10 @@ public sealed class NModbusMasterAdapter : IModbusMasterAdapter
         try
         {
             if (!_ownsMaster) ConfigureTransport();
+            // A read-back can be cancelled after the write has already been acknowledged.
+            // NModbus cannot cancel a read itself. Never close a shared serial connection.
+            using var cancellation = _tcp is null ? default :
+                cancellationToken.Register(static client => ((System.Net.Sockets.TcpClient)client!).Close(), _tcp, false);
             bool[] result = new bool[count];
             int copied = 0;
             while (copied < count)
@@ -232,6 +239,8 @@ public sealed class NModbusMasterAdapter : IModbusMasterAdapter
         try
         {
             if (!_ownsMaster) ConfigureTransport();
+            using var cancellation = _tcp is null ? default :
+                cancellationToken.Register(static client => ((System.Net.Sockets.TcpClient)client!).Close(), _tcp, false);
             ushort[] result = new ushort[count];
             int copied = 0;
             while (copied < count)
@@ -265,6 +274,9 @@ public sealed class NModbusMasterAdapter : IModbusMasterAdapter
         try
         {
             if (!_ownsMaster) ConfigureTransport();
+            // NModbus has no cancellation overload. Only this TCP socket is exclusively owned.
+            using var cancellation = _tcp is null ? default :
+                cancellationToken.Register(static client => ((System.Net.Sockets.TcpClient)client!).Close(), _tcp, false);
             int written = 0;
             while (written < values.Length)
             {
@@ -305,6 +317,8 @@ public sealed class NModbusMasterAdapter : IModbusMasterAdapter
         try
         {
             if (!_ownsMaster) ConfigureTransport();
+            using var cancellation = _tcp is null ? default :
+                cancellationToken.Register(static client => ((System.Net.Sockets.TcpClient)client!).Close(), _tcp, false);
             int written = 0;
             while (written < values.Length)
             {

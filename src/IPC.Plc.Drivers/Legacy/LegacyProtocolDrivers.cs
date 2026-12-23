@@ -213,6 +213,9 @@ namespace IPC.Plc.Drivers.Legacy
                 return PlcTagValidationResult.Valid(normalized, normalized, elementOffset);
             }
 
+            if (PlcTemporal.IsTemporal(dataType))
+                return PlcTagValidationResult.Invalid(normalized, "Logix 时间类型仅支持符号标签，不支持 CIP 对象属性。");
+
             try
             {
                 _ = CipExplicitAddress.Parse(normalized);
@@ -254,6 +257,8 @@ namespace IPC.Plc.Drivers.Legacy
             string normalized = (address ?? string.Empty).Trim();
             try
             {
+                if (PlcTemporal.IsTemporal(dataType))
+                    return PlcTagValidationResult.Invalid(normalized, "通用 EtherNet/IP 设备不支持 Logix 时间类型。");
                 if (EtherNetIpIoAddress.IsIoAddress(normalized))
                 {
                     EtherNetIpDriverOptions driverOptions = EtherNetIpDriverOptions.Parse(options.DriverOptionsJson);
@@ -377,6 +382,12 @@ namespace IPC.Plc.Drivers.Legacy
             try
             {
                 S7Address start = S7Address.Parse(normalized, dataType, elementOffset);
+                if (PlcTemporal.IsTemporal(dataType))
+                {
+                    var error = TemporalError(options, dataType, elementCount);
+                    if (error != null) return PlcTagValidationResult.Invalid(normalized, error);
+                    start.AddByteOffset(PlcTemporal.GetS7Size(dataType, options) - 1);
+                }
                 if (elementCount <= 0 || elementOffset < 0)
                     return PlcTagValidationResult.Invalid(normalized, "元素数量或偏移无效。");
                 if (dataType == PlcDataType.String && elementCount > 254)
@@ -755,7 +766,23 @@ namespace IPC.Plc.Drivers.Legacy
             int elementCount,
             int elementOffset)
         {
+            if (PlcTemporal.IsTemporal(dataType))
+            {
+                var error = TemporalError(options, dataType, elementCount);
+                if (error != null) return PlcTagValidationResult.Invalid(address, error);
+            }
             return PlcProtocolTagValidator.Validate(Protocol, address, dataType, elementCount, elementOffset);
+        }
+
+        private protected string? TemporalError(PlcConnectionOptions options, PlcDataType type, int count)
+        {
+            if (count != 1) return "日期和时间类型仅支持单个元素。";
+            try { PlcTemporal.EnsureSupported(Protocol, type, options); }
+            catch (Exception ex) when (ex is ArgumentException or System.Text.Json.JsonException or InvalidOperationException)
+            {
+                return ex.Message;
+            }
+            return null;
         }
     }
 }

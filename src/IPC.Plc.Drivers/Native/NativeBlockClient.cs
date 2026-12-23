@@ -5,8 +5,11 @@ namespace IPC.Plc.Drivers.Native;
 // Drivers describe their native address units. The shared loop never widens a write
 // and calls the protocol exchange separately for each bounded transfer.
 internal abstract class NativeBlockClient(PlcConnectionOptions options, string profile, bool supportsUdp = false) :
-    NativeTcpClient(options, supportsUdp), IPlcBatchReadClient, IAsyncPlcBatchReadClient
+    NativeRangeWriteClient(options, supportsUdp), IPlcBatchReadClient, IAsyncPlcBatchReadClient
 {
+    protected override NativeReadRange GetWriteRange(string address, PlcDataType type, int count, int offset) =>
+        Parse(address, type, count, offset);
+
     protected abstract NativeReadRange Parse(string address, PlcDataType type, int count, int offset);
     protected abstract ValueTask<byte[]> ReadBlockAsync(NativeReadRange range, CancellationToken token);
     protected abstract ValueTask WriteBlockAsync(NativeReadRange range, ReadOnlyMemory<byte> data, CancellationToken token);

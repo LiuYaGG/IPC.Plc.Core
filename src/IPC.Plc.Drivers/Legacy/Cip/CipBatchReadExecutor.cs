@@ -403,6 +403,7 @@ namespace IPC.Plc.Communication.Cip
             // Offset table entry + reply header/type; Logix STRING includes its structure handle.
             long dataBytes = operation.DataType == PlcDataType.String
                 ? Math.Max(90L, (long)operation.ElementCount + 6)
+                : PlcTemporal.IsTemporal(operation.DataType) ? 8L
                 : (long)PlcDataTypeHelper.GetElementSize(operation.DataType) * operation.ElementCount;
             return 8 + dataBytes;
         }
@@ -420,6 +421,9 @@ namespace IPC.Plc.Communication.Cip
         }
 
         private static byte[] BuildMultipleServiceRequest(List<CipBatchReadOperation> batch)
+            => BuildMultipleServiceRequest(batch, static operation => operation.RequestBytes);
+
+        internal static byte[] BuildMultipleServiceRequest<T>(IReadOnlyList<T> batch, Func<T, byte[]> getRequest)
         {
             MemoryStream stream = new MemoryStream();
             stream.WriteByte(0x0A);
@@ -439,7 +443,7 @@ namespace IPC.Plc.Communication.Cip
             for (int i = 0; i < batch.Count; i++)
             {
                 offsets[i] = (ushort)(stream.Position - dataStart);
-                byte[] request = batch[i].RequestBytes;
+                byte[] request = getRequest(batch[i]);
                 stream.Write(request, 0, request.Length);
             }
 
@@ -449,7 +453,7 @@ namespace IPC.Plc.Communication.Cip
             return result;
         }
 
-        private static byte[][] ParseMultipleServiceResponse(byte[] response, int expectedCount)
+        internal static byte[][] ParseMultipleServiceResponse(byte[] response, int expectedCount)
         {
             int dataOffset = ParseCipReply(response, 0x8A);
             if (response.Length < dataOffset + 2)
@@ -469,7 +473,7 @@ namespace IPC.Plc.Communication.Cip
                     ? dataOffset + ReadUInt16(response, dataOffset + 2 + (i + 1) * 2)
                     : response.Length;
 
-                if (start < dataOffset || end < start || end > response.Length)
+                if (start < dataOffset + 2 + count * 2 || end - start < 4 || end > response.Length)
                     throw new InvalidOperationException("CIP Multiple Service response item offset is invalid.");
 
                 replies[i] = Slice(response, start, end - start);

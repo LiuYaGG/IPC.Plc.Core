@@ -5,7 +5,7 @@ using IPC.Plc.Communication.Core;
 namespace IPC.Plc.Drivers.Native.Keyence;
 
 internal sealed partial class KeyenceKvClient(PlcConnectionOptions options) : NativeTcpClient(options, supportsUdp: true),
-    IAsyncPlcBatchReadClient, IPlcBatchReadClient
+    IAsyncPlcBatchReadClient, IPlcBatchReadClient, IAsyncPlcBatchWriteClient
 {
     private static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
 
@@ -35,17 +35,78 @@ internal sealed partial class KeyenceKvClient(PlcConnectionOptions options) : Na
         return values;
     }
 
+    private static string[] SplitInput(PlcDataType dataType, string valueText) =>
+        PlcDataTypeHelper.IsArray(dataType)
+            ? valueText.Split([',', ';', ' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
+            : [valueText.Trim()];
+
     public override async ValueTask WriteAsync(string address, PlcDataType dataType, string valueText,
         int elementOffset, CancellationToken cancellationToken)
     {
-        string[] input = PlcDataTypeHelper.IsArray(dataType)
-            ? valueText.Split([',', ';', ' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
-            : [valueText.Trim()];
+        string[] input = SplitInput(dataType, valueText);
         var spec = KeyenceAddress.Parse(address, dataType, input.Length, elementOffset);
         // Validate every value before the first write in a multi-frame operation.
         var fields = Array.ConvertAll(input, value => EncodeValue(dataType, value));
+        await WriteFieldsAsync(spec, fields, cancellationToken).ConfigureAwait(false);
+    }
+
+    public int GetBatchWriteCount(IReadOnlyList<PlcBatchWriteRequest> requests, int start)
+    {
+        if (requests == null) throw new ArgumentNullException(nameof(requests));
+        if ((uint)start >= (uint)requests.Count) throw new ArgumentOutOfRangeException(nameof(start));
+        return Math.Max(1, PlanBatch(requests, start).Count);
+    }
+
+    public async ValueTask<IReadOnlyList<Exception?>> WriteManyAsync(IReadOnlyList<PlcBatchWriteRequest> requests,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (requests == null) throw new ArgumentNullException(nameof(requests));
+        var (first, fields, count) = PlanBatch(requests, 0);
+        if (first == null || count < 2 || count != requests.Count)
+            throw new ArgumentException("KV WRS 批写要求同区、同格式、地址连续且不超过单帧上限。", nameof(requests));
+        await WriteFieldsAsync(first, fields.ToArray(), cancellationToken).ConfigureAwait(false);
+        return new Exception?[count];
+    }
+
+    private static (KeyenceAddress? First, List<string> Fields, int Count) PlanBatch(
+        IReadOnlyList<PlcBatchWriteRequest> requests, int start)
+    {
+        KeyenceAddress? first = null;
+        var fields = new List<string>();
+        int count = 0;
+        for (int i = start; i < requests.Count; i++)
+        {
+            var item = requests[i];
+            if (item?.ValueText == null) break;
+            try
+            {
+                var spec = KeyenceAddress.Parse(item.Address, item.DataType, item.ElementCount, item.ElementOffset);
+                // Position normalizes R15 -> R100. Only join exactly adjacent ranges, never fill a gap.
+                if (first != null && (first.Area != spec.Area || first.Format != spec.Format ||
+                    spec.Position != first.Position + fields.Count * first.Width)) break;
+                if (item.ElementCount > spec.MaxElementsPerCommand - fields.Count) break;
+                var input = SplitInput(item.DataType, item.ValueText);
+                if (input.Length != item.ElementCount) break;
+                var encoded = Array.ConvertAll(input, value => EncodeValue(item.DataType, value));
+                first ??= spec;
+                fields.AddRange(encoded);
+                count++;
+            }
+            catch (Exception error) when (error is ArgumentException or FormatException or OverflowException)
+            {
+                // A malformed entry is handled by the existing individual write path.
+                break;
+            }
+        }
+        return (first, fields, count);
+    }
+
+    private async ValueTask WriteFieldsAsync(KeyenceAddress spec, string[] fields, CancellationToken cancellationToken)
+    {
         for (int offset = 0; offset < fields.Length;)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             int length = Math.Min(spec.MaxElementsPerCommand, fields.Length - offset);
             string device = spec.WireAddress(spec.Position + offset * spec.Width);
             string command = length == 1 ? $"WR {device} {fields[offset]}"

@@ -41,6 +41,8 @@ public sealed class XinjeExtendedDriver() : NativeBlockDriver("native.xinje-inte
 
 internal sealed class XinjeExtendedClient(PlcConnectionOptions options) : NativeBlockClient(options, "XINJE Internal TCP")
 {
+    protected override int MaxWriteUnits(NativeReadRange range) =>
+        range.Area is "X" or "ID" or "QD" or "SFD" or "HSCD" ? 0 : range.MaxReadUnits;
     private readonly byte station = options.Rack is >= 1 and <= 255 ? (byte)options.Rack : throw new ArgumentException("信捷站号应为 1～255。");
     private int sequence;
     protected override NativeReadRange Parse(string address, PlcDataType type, int count, int offset) => XinjeExtendedDriver.Address(address,type,count,offset);

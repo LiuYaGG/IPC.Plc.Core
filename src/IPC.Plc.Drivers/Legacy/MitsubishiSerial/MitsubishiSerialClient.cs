@@ -19,6 +19,8 @@ using System.Globalization;
 using System.IO;
 using System.IO.Ports;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using IPC.Plc.Drivers.Legacy.Mitsubishi;
 using IPC.Plc.Communication.Core;
 using IPC.Plc.Communication.MitsubishiMc;
@@ -34,7 +36,7 @@ namespace IPC.Plc.Communication.MitsubishiSerial
     
     
     
-    public sealed class MitsubishiSerialClient : IPlcClient, IPlcBatchReadClient
+    public sealed class MitsubishiSerialClient : IPlcClient, IPlcBatchReadClient, IAsyncPlcBatchWriteClient
     {
         private const byte Stx = 0x02;
         private const byte Etx = 0x03;
@@ -160,6 +162,24 @@ namespace IPC.Plc.Communication.MitsubishiSerial
             WriteWordsSegmented(serialAddress, data, wordCount);
         }
 
+        public int GetBatchWriteCount(IReadOnlyList<PlcBatchWriteRequest> requests, int start)
+            => MitsubishiBatchWrite.Count<MitsubishiSerialAddress>(requests, start, BuildAddress, MaxWordPoints, MaxBitPoints);
+
+        public async ValueTask<IReadOnlyList<Exception?>> WriteManyAsync(
+            IReadOnlyList<PlcBatchWriteRequest> requests, CancellationToken cancellationToken)
+        {
+            var batch = MitsubishiBatchWrite.Build<MitsubishiSerialAddress>(requests, BuildAddress, MaxWordPoints, MaxBitPoints, cancellationToken);
+            await PlcClientInvoker.InvokeSynchronousWriteAsync(() =>
+            {
+                EnsureConnected();
+                if (batch.Address.IsBitDevice)
+                    WriteBits(batch.Address, Array.ConvertAll(batch.Data, b => b != 0), batch.Points);
+                else
+                    WriteWords(batch.Address, batch.Data, batch.Points);
+            }, cancellationToken).ConfigureAwait(false);
+            return new Exception?[requests.Count];
+        }
+
         public void Dispose()
         {
             Disconnect();
@@ -167,6 +187,7 @@ namespace IPC.Plc.Communication.MitsubishiSerial
 
         private MitsubishiSerialAddress BuildAddress(string address, PlcDataType dataType, int elementOffset)
         {
+            PlcTemporal.EnsureSupported(Protocol, dataType, _options);
             return MitsubishiSerialAddress.Parse(address).ResolveOffset(dataType, elementOffset);
         }
 
@@ -336,7 +357,9 @@ namespace IPC.Plc.Communication.MitsubishiSerial
             string body = command + address.DeviceCode + address.DeviceNumber.ToString("X4", CultureInfo.InvariantCulture) + points.ToString("X2", CultureInfo.InvariantCulture) + (data ?? string.Empty);
             byte[] frame = BuildFrame(body);
             _serialPort.DiscardInBuffer();
+            if (command == "WR" || command == "WS") PlcHaWrite.BeforeSegment();
             _serialPort.Write(frame, 0, frame.Length);
+            PlcDiagnosticTrace.Record("TX", frame);
 
             int first = _serialPort.ReadByte();
             if (first == Ack)

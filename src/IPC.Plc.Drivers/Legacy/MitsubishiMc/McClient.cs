@@ -34,7 +34,7 @@ namespace IPC.Plc.Communication.MitsubishiMc
     
     
     
-    public sealed class McClient : IHaGuardedWriteClient, IPlcClient, IPlcBatchReadClient, IAsyncPlcClient, IAsyncPlcBatchReadClient
+    public sealed class McClient : IHaGuardedWriteClient, IPlcClient, IPlcBatchReadClient, IAsyncPlcClient, IAsyncPlcBatchReadClient, IAsyncPlcBatchWriteClient, IPlcStringWriter
     {
         private const int MaxWordPoints = 480;
         private const int MaxBitPoints = 960;
@@ -273,7 +273,8 @@ namespace IPC.Plc.Communication.MitsubishiMc
             IList<PlcBatchReadRequest> requests,
             CancellationToken cancellationToken)
         {
-            return await MitsubishiBatchReadExecutor.ReadManyAsync(requests, new MitsubishiAsyncBatchReadContext<McAddress>
+            cancellationToken.ThrowIfCancellationRequested();
+            var results = await MitsubishiBatchReadExecutor.ReadManyAsync(requests, new MitsubishiAsyncBatchReadContext<McAddress>
             {
                 BuildAddress = BuildAddress,
                 GetAreaKey = delegate(McAddress address)
@@ -294,6 +295,8 @@ namespace IPC.Plc.Communication.MitsubishiMc
                 MaxGapPoints = _maxBatchGapPoints,
                 GetTypeName = GetTypeName
             }, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            return results;
         }
 
         public void Write(string address, PlcDataType dataType, string valueText, int elementOffset)
@@ -371,6 +374,23 @@ namespace IPC.Plc.Communication.MitsubishiMc
             await WriteWordsSegmentedAsync(mcAddress, data, wordCount, cancellationToken).ConfigureAwait(false);
         }
 
+        public int GetBatchWriteCount(IReadOnlyList<PlcBatchWriteRequest> requests, int start)
+            => MitsubishiBatchWrite.Count<McAddress>(requests, start, BuildAddress, MaxWordPoints, MaxBitPoints);
+
+        public async ValueTask<IReadOnlyList<Exception?>> WriteManyAsync(
+            IReadOnlyList<PlcBatchWriteRequest> requests, CancellationToken cancellationToken)
+        {
+            var batch = MitsubishiBatchWrite.Build<McAddress>(requests, BuildAddress, MaxWordPoints, MaxBitPoints, cancellationToken);
+            if (batch.Address.IsBitDevice)
+                await WriteBitsAsync(batch.Address, McDataCodec.PackBits(batch.Data, batch.Points), batch.Points, cancellationToken).ConfigureAwait(false);
+            else
+                await WriteWordsAsync(batch.Address, batch.Data, batch.Points, cancellationToken).ConfigureAwait(false);
+            return new Exception?[requests.Count];
+        }
+
+        public ValueTask WriteStringAsync(string address, string value, int capacity, int elementOffset, CancellationToken cancellationToken)
+            => WriteAsync(address, PlcDataType.String, value, capacity, elementOffset, cancellationToken);
+
         public void Dispose()
         {
             Disconnect();
@@ -378,6 +398,7 @@ namespace IPC.Plc.Communication.MitsubishiMc
 
         private McAddress BuildAddress(string address, PlcDataType dataType, int elementOffset)
         {
+            PlcTemporal.EnsureSupported(Protocol, dataType, _options);
             return McAddress.Parse(address, _frameCodec is McAsciiFrameCodec).ResolveOffset(dataType, elementOffset);
         }
 
@@ -776,10 +797,13 @@ namespace IPC.Plc.Communication.MitsubishiMc
             bool allowUdpReadRetry,
             CancellationToken cancellationToken)
         {
-            if (!IsConnected)
-                await ConnectAsync(cancellationToken).ConfigureAwait(false);
-
-            if (!allowUdpReadRetry) await PlcHaWrite.BeforeSegmentAsync().ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                if (!IsConnected)
+                    await ConnectAsync(cancellationToken).ConfigureAwait(false);
+                if (!allowUdpReadRetry) await PlcHaWrite.BeforeSegmentAsync().ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
                 byte[] response;
                 if (_options.Transport == NetworkTransport.Udp)
                 {
@@ -796,8 +820,15 @@ namespace IPC.Plc.Communication.MitsubishiMc
                     byte[] body = await ReadExactAsync(dataLength, cancellationToken).ConfigureAwait(false);
                     Buffer.BlockCopy(body, 0, response, header.Length, dataLength);
                 }
-            PlcDiagnosticTrace.Record("RX", response);
-            return _frameCodec.ParseResponse(response, request);
+                PlcDiagnosticTrace.Record("RX", response);
+                return _frameCodec.ParseResponse(response, request);
+            }
+            catch (OperationCanceledException)
+            {
+                // A late reply cannot be correlated safely after cancellation.
+                Disconnect();
+                throw;
+            }
         }
 
         private byte[] SendUdp(byte[] request, bool allowReadRetry)
@@ -839,7 +870,7 @@ namespace IPC.Plc.Communication.MitsubishiMc
                 {
                     PrepareUdpRequest();
                     using CancellationTokenSource udpTimeout = CreateUdpOperationCancellationTokenSource(cancellationToken);
-                    await _udpClient.SendAsync(request, request.Length).WaitAsync(udpTimeout.Token).ConfigureAwait(false);
+                    await _udpClient.SendAsync(request, udpTimeout.Token).ConfigureAwait(false);
                     PlcDiagnosticTrace.Record("TX", request);
                     UdpReceiveResult receiveResult = await _udpClient.ReceiveAsync(udpTimeout.Token).ConfigureAwait(false);
                     ValidateUdpRemoteEndPoint(receiveResult.RemoteEndPoint);

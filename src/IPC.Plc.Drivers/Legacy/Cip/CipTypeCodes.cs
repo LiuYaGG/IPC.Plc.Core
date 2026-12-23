@@ -82,6 +82,9 @@ namespace IPC.Plc.Communication.Cip
                 case PlcDataType.UInt32:
                 case PlcDataType.UInt32Array:
                     return Udint;
+                case PlcDataType.Time:
+                case PlcDataType.LongTime:
+                case PlcDataType.DateTime:
                 case PlcDataType.Int64:
                 case PlcDataType.Int64Array:
                     return Lint;

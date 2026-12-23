@@ -3,8 +3,12 @@ using IPC.Plc.Communication.Core;
 
 namespace IPC.Plc.Drivers.Native.Toyopuc;
 
-internal sealed class ToyopucClient(PlcConnectionOptions options) : NativeTcpClient(options, supportsUdp: true), IAsyncPlcBatchReadClient, IPlcBatchReadClient
+internal sealed class ToyopucClient(PlcConnectionOptions options) : NativeRangeWriteClient(options, supportsUdp: true), IAsyncPlcBatchReadClient, IPlcBatchReadClient
 {
+    protected override NativeReadRange GetWriteRange(string address, PlcDataType type, int count, int offset) =>
+        ToyopucDriver.Parse(address, type, count, offset);
+    protected override int MaxWriteUnits(NativeReadRange range) =>
+        range.Area.EndsWith("X", StringComparison.Ordinal) ? 0 : range.MaxReadUnits;
     public override async ValueTask<PlcReadResult> ReadAsync(string address, PlcDataType dataType, int elementCount, int elementOffset, CancellationToken cancellationToken)
     {
         var range = ToyopucDriver.Parse(address, dataType, elementCount, elementOffset);

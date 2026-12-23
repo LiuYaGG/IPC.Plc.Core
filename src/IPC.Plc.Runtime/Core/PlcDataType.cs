@@ -48,6 +48,11 @@ namespace IPC.Plc.Communication.Core
         UInt8Array,
         // Append new values so existing numeric configurations remain compatible.
         Byte,
-        ByteArray
+        ByteArray,
+        Date,
+        TimeOfDay,
+        DateTime,
+        LongTime,
+        Time
     }
 }

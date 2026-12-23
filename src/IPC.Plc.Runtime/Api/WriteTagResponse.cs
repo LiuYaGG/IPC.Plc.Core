@@ -52,6 +52,7 @@ namespace IPC.Runtime.Api
         public IPC.Plc.Communication.Core.PlcWriteExecution? WriteExecution { get; set; }
         public bool Success { get; set; }
         public bool OutcomeUnknown { get; set; }
+        public bool Canceled { get; set; }
         public bool ReadBackSucceeded { get; set; }
         public string ChannelId { get; set; }
         public string DeviceId { get; set; }

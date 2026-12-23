@@ -79,7 +79,7 @@ namespace IPC.Plc.Communication.SiemensS7
                         Index = i,
                         Request = request,
                         Address = address,
-                        ByteCount = S7DataCodec.GetReadByteCount(request.DataType, address.BitOffset, request.ElementCount)
+                        ByteCount = S7DataCodec.GetReadByteCount(request.DataType, address.BitOffset, request.ElementCount, client.Options)
                     });
                 }
                 catch (Exception ex)
@@ -264,7 +264,7 @@ namespace IPC.Plc.Communication.SiemensS7
         {
             try
             {
-                object value = S7DataCodec.Decode(item.Request.DataType, data, item.Address.BitOffset, item.Request.ElementCount);
+                object value = S7DataCodec.DecodeForDevice(item.Request.DataType, data, item.Address.BitOffset, item.Request.ElementCount, client.Options);
                 results[item.Index] = PlcBatchReadResult.FromSuccess(item.Request,
                     new PlcReadResult(0, client.GetBatchTypeName(item.Request.DataType), value));
             }

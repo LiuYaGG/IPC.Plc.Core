@@ -111,7 +111,42 @@ public sealed class PlcHaWrite
         PlcWriteDelivery.BeginSegment();
         return Active.Value is { } frame ? frame.AuthorizeSegmentAsync() : ValueTask.CompletedTask;
     }
-    public static void BeforeSegment() => BeforeSegmentAsync().AsTask().GetAwaiter().GetResult();
+    [ThreadStatic] private static CancellationToken _synchronousWriteToken;
+
+    // The bounded I/O executor owns long-lived threads. Carry only the current
+    // write's scopes, not the device actor or another caller's execution context.
+    internal static Action BindSynchronousWrite(Action operation, CancellationToken token)
+    {
+        var authority = Active.Value;
+        var delivery = PlcWriteDelivery.Capture();
+        var trace = PlcDiagnosticTrace.Current;
+        return () =>
+        {
+            var previousAuthority = Active.Value;
+            var previousToken = _synchronousWriteToken;
+            using var observed = PlcWriteDelivery.Push(delivery);
+            using var diagnostic = trace == null ? null : PlcDiagnosticTrace.Begin(trace);
+            try
+            {
+                Active.Value = authority;
+                _synchronousWriteToken = token;
+                token.ThrowIfCancellationRequested();
+                operation();
+            }
+            finally
+            {
+                _synchronousWriteToken = previousToken;
+                Active.Value = previousAuthority;
+            }
+        };
+    }
+
+    public static void BeforeSegment()
+    {
+        _synchronousWriteToken.ThrowIfCancellationRequested();
+        BeforeSegmentAsync().AsTask().GetAwaiter().GetResult();
+        _synchronousWriteToken.ThrowIfCancellationRequested();
+    }
 
     private async ValueTask AuthorizeSegmentAsync()
     {
@@ -145,10 +180,13 @@ internal sealed class PlcWriteDelivery
     private static readonly AsyncLocal<PlcWriteDelivery?> Current = new();
     private volatile bool armed;
     internal volatile bool Sent;
-    internal IDisposable Enter()
+    internal Action? BeforeSend { get; init; }
+    internal static PlcWriteDelivery? Capture() => Current.Value;
+    internal IDisposable Enter() => Push(this);
+    internal static IDisposable Push(PlcWriteDelivery? delivery)
     {
         var old = Current.Value;
-        Current.Value = this;
+        Current.Value = delivery;
         return new PlcWriteRequestContext.Restore(() => Current.Value = old);
     }
 
@@ -156,6 +194,8 @@ internal sealed class PlcWriteDelivery
     {
         if (Current.Value is not { } state) return;
         state.Sent = false;
+        state.armed = false;
+        state.BeforeSend?.Invoke();
         state.armed = true;
     }
 
@@ -173,9 +213,7 @@ internal sealed class PlcWriteDelivery
             if (cause is TimeoutException or OperationCanceledException or EndOfStreamException) return true;
             if (cause is System.Net.Sockets.SocketException socket &&
                 socket.SocketErrorCode is System.Net.Sockets.SocketError.TimedOut or
-                    System.Net.Sockets.SocketError.ConnectionReset or System.Net.Sockets.SocketError.ConnectionAborted or
-                    System.Net.Sockets.SocketError.Interrupted or System.Net.Sockets.SocketError.OperationAborted or
-                    System.Net.Sockets.SocketError.NetworkReset or System.Net.Sockets.SocketError.Shutdown)
+                    System.Net.Sockets.SocketError.ConnectionReset or System.Net.Sockets.SocketError.ConnectionAborted)
                 return true;
         }
         return false;

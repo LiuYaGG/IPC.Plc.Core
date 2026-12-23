@@ -37,7 +37,12 @@ namespace IPC.Plc.Communication.SiemensS7
     internal static class S7DataCodec
     {
         public static object Decode(PlcDataType dataType, byte[] data, int bitOffset, int count)
+            => DecodeForDevice(dataType, data, bitOffset, count, null);
+
+        public static object DecodeForDevice(PlcDataType dataType, byte[] data, int bitOffset, int count, PlcConnectionOptions? options)
         {
+            if (PlcTemporal.IsTemporal(dataType))
+                return S7TemporalCodec.Decode(dataType, data, options);
             switch (dataType)
             {
                 case PlcDataType.Bool:
@@ -76,7 +81,7 @@ namespace IPC.Plc.Communication.SiemensS7
                     Require(data, 8);
                     return ReadDouble(data, 0);
                 case PlcDataType.String:
-                    return DecodeString(data);
+                    return DecodeString(data, GetStringByteCount(count));
                 case PlcDataType.Int16Array:
                     return DecodeArray<short>(data, count, 2, delegate(byte[] b, int o) { return (short)ReadUInt16(b, o); });
                 case PlcDataType.UInt16Array:
@@ -181,8 +186,13 @@ namespace IPC.Plc.Communication.SiemensS7
             return dataType == PlcDataType.Bool || dataType == PlcDataType.BoolArray;
         }
 
-        public static int GetReadByteCount(PlcDataType dataType, int bitOffset, int elementCount)
+        public static int GetReadByteCount(PlcDataType dataType, int bitOffset, int elementCount, PlcConnectionOptions? options = null)
         {
+            if (PlcTemporal.IsTemporal(dataType))
+            {
+                if (elementCount != 1) throw new ArgumentException("S7 时间类型仅支持单个元素。");
+                return PlcTemporal.GetS7Size(dataType, options);
+            }
             if (dataType == PlcDataType.Bool || dataType == PlcDataType.BoolArray)
                 return checked((int)(((long)bitOffset + elementCount + 7) / 8));
             if (dataType == PlcDataType.String)
@@ -249,14 +259,16 @@ namespace IPC.Plc.Communication.SiemensS7
             return stream.ToArray();
         }
 
-        private static string DecodeString(byte[] data)
+        private static string DecodeString(byte[] data, int configuredLength)
         {
             Require(data, 2);
             int max = data[0];
             int length = data[1];
-            if (max > 254 || length > max || length > data.Length - 2)
+            // The client intentionally reads only its configured prefix. A shorter response is still invalid.
+            int prefixLength = Math.Min(length, configuredLength);
+            if (max > 254 || length > max || prefixLength > data.Length - 2)
                 throw new InvalidOperationException("S7 STRING 返回的长度字段无效或响应不完整。");
-            return Encoding.ASCII.GetString(data, 2, length);
+            return Encoding.ASCII.GetString(data, 2, prefixLength);
         }
 
         private static int GetStringByteCount(int requestedLength)

@@ -9,7 +9,7 @@ using TwinCAT.Ads;
 
 namespace IPC.Plc.Communication.Ads
 {
-    public sealed class BeckhoffAdsClient : IPlcClient, IPlcBatchReadClient, IAsyncPlcClient, IAsyncPlcBatchReadClient, IPlcStringWriter, IPlcAddressCache
+    public sealed class BeckhoffAdsClient : IPlcClient, IPlcBatchReadClient, IAsyncPlcClient, IAsyncPlcBatchReadClient, IPlcStringWriter, IPlcAddressCache, IAsyncPlcBatchWriteClient
     {
         private readonly PlcConnectionOptions _connection;
         private readonly AdsDriverOptions _options;
@@ -162,6 +162,25 @@ namespace IPC.Plc.Communication.Ads
                 throw AdsFailureClassifier.Create(result.ErrorCode, "写入 ADS 标签 " + instancePath);
         }
 
+        public int GetBatchWriteCount(IReadOnlyList<PlcBatchWriteRequest> requests, int start) =>
+            AdsBatchWriteExecutor.Plan(requests, start, _options.MaxBatchItems);
+
+        public async ValueTask<IReadOnlyList<Exception?>> WriteManyAsync(
+            IReadOnlyList<PlcBatchWriteRequest> requests, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            EnsureConnected();
+            var client = _client;
+            await _handleLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                RefreshHandles();
+                return await AdsBatchWriteExecutor.WriteAsync(requests, _options.MaxBatchItems, client,
+                    GetHandleLockedAsync, () => _handlesInvalidated || client != _client, cancellationToken).ConfigureAwait(false);
+            }
+            finally { _handleLock.Release(); }
+        }
+
         public void Dispose()
         {
             Disconnect();
@@ -173,23 +192,30 @@ namespace IPC.Plc.Communication.Ads
             await _handleLock.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
-                if (_handlesInvalidated)
-                {
-                    _handles.Clear();
-                    _handlesInvalidated = false;
-                }
-                if (_handles.TryGetValue(instancePath, out uint existing))
-                    return existing;
-                ResultHandle result = await _client.CreateVariableHandleAsync(instancePath, cancellationToken).ConfigureAwait(false);
-                if (!result.Succeeded)
-                    throw AdsFailureClassifier.Create(result.ErrorCode, "解析 ADS 标签 " + instancePath);
-                _handles[instancePath] = result.Handle;
-                return result.Handle;
+                RefreshHandles();
+                return await GetHandleLockedAsync(instancePath, cancellationToken).ConfigureAwait(false);
             }
             finally
             {
                 _handleLock.Release();
             }
+        }
+
+        private void RefreshHandles()
+        {
+            if (!_handlesInvalidated) return;
+            _handlesInvalidated = false;
+            _handles.Clear();
+        }
+
+        private async ValueTask<uint> GetHandleLockedAsync(string instancePath, CancellationToken cancellationToken)
+        {
+            if (_handles.TryGetValue(instancePath, out uint existing)) return existing;
+            ResultHandle result = await _client.CreateVariableHandleAsync(instancePath, cancellationToken).ConfigureAwait(false);
+            if (!result.Succeeded)
+                throw AdsFailureClassifier.Create(result.ErrorCode, "解析 ADS 标签 " + instancePath);
+            _handles[instancePath] = result.Handle;
+            return result.Handle;
         }
 
         private ValueTask<uint> GetHandleForRequestAsync(PlcBatchReadRequest request, CancellationToken cancellationToken)

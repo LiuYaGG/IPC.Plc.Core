@@ -37,7 +37,7 @@ namespace IPC.Plc.Communication.OmronFins
     
     
     
-    public sealed class FinsClient : IHaGuardedWriteClient, IPlcClient, IPlcBatchReadClient, IAsyncPlcClient, IAsyncPlcBatchReadClient, IPlcStringWriter
+    public sealed partial class FinsClient : IHaGuardedWriteClient, IPlcClient, IPlcBatchReadClient, IAsyncPlcClient, IAsyncPlcBatchReadClient, IPlcStringWriter, IAsyncPlcBatchWriteClient
     {
         private const int MaximumTcpPayloadLength = 1024 * 1024;
 
@@ -563,6 +563,7 @@ namespace IPC.Plc.Communication.OmronFins
             WriteUInt32(packet, 12, 0);
             Buffer.BlockCopy(finsFrame, 0, packet, 16, finsFrame.Length);
             _stream.Write(packet, 0, packet.Length);
+            if (!allowUdpReadRetry) PlcWriteDelivery.Transmitted();
             PlcDiagnosticTrace.Record("TX", packet);
             return ValidateFinsResponseFrame(ReadTcpPayload(2), sid);
         }
@@ -584,7 +585,9 @@ namespace IPC.Plc.Communication.OmronFins
             WriteUInt32(packet, 8, 2);
             WriteUInt32(packet, 12, 0);
             Buffer.BlockCopy(finsFrame, 0, packet, 16, finsFrame.Length);
+            cancellationToken.ThrowIfCancellationRequested();
             await _stream.WriteAsync(packet, 0, packet.Length, cancellationToken).ConfigureAwait(false);
+            if (!allowUdpReadRetry) PlcWriteDelivery.Transmitted();
             PlcDiagnosticTrace.Record("TX", packet);
             byte[] response = await ReadTcpPayloadAsync(2, cancellationToken).ConfigureAwait(false);
             return ValidateFinsResponseFrame(response, sid);
@@ -650,7 +653,9 @@ namespace IPC.Plc.Communication.OmronFins
                 try
                 {
                     using CancellationTokenSource timeout = CreateUdpTimeout(cancellationToken);
-                    await _udpClient.SendAsync(request, request.Length).WaitAsync(timeout.Token).ConfigureAwait(false);
+                    timeout.Token.ThrowIfCancellationRequested();
+                    await _udpClient.SendAsync(request, timeout.Token).ConfigureAwait(false);
+                    if (!allowReadRetry) PlcWriteDelivery.Transmitted();
                     PlcDiagnosticTrace.Record("TX", request);
                     while (true)
                     {

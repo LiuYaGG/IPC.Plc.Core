@@ -65,11 +65,14 @@ namespace IPC.Plc.Communication.Core
                 case PlcDataType.DiscreteInput:
                 case PlcDataType.DiscreteInputArray:
                     return 1;
+                case PlcDataType.Date:
                 case PlcDataType.Int16:
                 case PlcDataType.Int16Array:
                 case PlcDataType.UInt16:
                 case PlcDataType.UInt16Array:
                     return 2;
+                case PlcDataType.TimeOfDay:
+                case PlcDataType.Time:
                 case PlcDataType.Int32:
                 case PlcDataType.Int32Array:
                 case PlcDataType.UInt32:
@@ -77,6 +80,8 @@ namespace IPC.Plc.Communication.Core
                 case PlcDataType.Float:
                 case PlcDataType.FloatArray:
                     return 4;
+                case PlcDataType.DateTime:
+                case PlcDataType.LongTime:
                 case PlcDataType.Int64:
                 case PlcDataType.Int64Array:
                 case PlcDataType.UInt64:

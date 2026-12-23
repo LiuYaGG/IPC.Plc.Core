@@ -154,6 +154,15 @@ namespace IPC.Runtime.Engine
         private static string ValidateTagDefinition(DeviceConfig? device, TagConfig tag, string address, out PlcTagValidationResult? validation)
         {
             validation = null;
+            if (device != null && PlcTemporal.IsTemporal(tag.DataType))
+            {
+                if (tag.ElementCount != 1) return "日期和时间类型仅支持单个元素。";
+                try { PlcTemporal.EnsureSupported(device.Protocol, tag.DataType, device.Connection); }
+                catch (Exception ex) when (ex is ArgumentException or System.Text.Json.JsonException or InvalidOperationException)
+                {
+                    return ex.Message;
+                }
+            }
             if (device?.Connection != null &&
                 PlcDriverPluginRegistry.TryValidateTag(
                     device.Connection,

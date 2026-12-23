@@ -48,12 +48,12 @@ public sealed partial class PlcManager : IDisposable, IAsyncDisposable
         public Dictionary<string, PlcDevice> Devices { get; }
         public DeviceDefinition[] Configuration { get; }
 
-        public Plan(PlcManager manager)
+        public Plan(PlcManager manager, CancellationToken cancellationToken)
         {
             lock (manager.Gate)
             {
                 Devices = new Dictionary<string, PlcDevice>(manager._devices, StringComparer.OrdinalIgnoreCase);
-                Configuration = Devices.Values.Select(device => device.Export(Tags)).ToArray();
+                Configuration = Devices.Values.Select(device => device.Export(Tags, cancellationToken)).ToArray();
             }
         }
 
@@ -68,19 +68,22 @@ public sealed partial class PlcManager : IDisposable, IAsyncDisposable
     }
 
     /// <summary>初始化调度，不等待每台 PLC 上线。重复启动同一实例不会增加轮询器。</summary>
-    public async Task StartAsync()
+    public Task StartAsync() => StartAsync(CancellationToken.None);
+
+    public async Task StartAsync(CancellationToken cancellationToken)
     {
-        await _lifecycle.WaitAsync().ConfigureAwait(false);
+        await _lifecycle.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             if (_disposed) throw new ObjectDisposedException(nameof(PlcManager));
             if (IsRunning) return;
-            var plan = await Task.Run(() => new Plan(this)).ConfigureAwait(false);
+            var plan = await Task.Run(() => new Plan(this, cancellationToken), cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
             var session = new Session(this, plan);
             _session = session;
             try
             {
-                await session.Backend.StartAsync(plan.Configuration).ConfigureAwait(false);
+                await session.Backend.StartAsync(plan.Configuration, cancellationToken).ConfigureAwait(false);
                 session.MarkStarted();
             }
             catch
@@ -93,18 +96,21 @@ public sealed partial class PlcManager : IDisposable, IAsyncDisposable
     }
 
     /// <summary>批量提交新增、删除、启停和周期变更。无需重新连接未更改的设备。</summary>
-    public async Task ApplyAsync()
+    public Task ApplyAsync() => ApplyAsync(CancellationToken.None);
+
+    public async Task ApplyAsync(CancellationToken cancellationToken)
     {
-        await _lifecycle.WaitAsync().ConfigureAwait(false);
+        await _lifecycle.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             var session = RequireSession();
-            var next = await Task.Run(() => new Plan(this)).ConfigureAwait(false);
+            var next = await Task.Run(() => new Plan(this, cancellationToken), cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
             var previous = session.Active;
             session.Active = next;
             try
             {
-                await session.Backend.ApplyAsync(next.Configuration).ConfigureAwait(false);
+                await session.Backend.ApplyAsync(next.Configuration, cancellationToken).ConfigureAwait(false);
                 previous.ResetRemoved(next);
             }
             catch
@@ -120,53 +126,58 @@ public sealed partial class PlcManager : IDisposable, IAsyncDisposable
     private Session RequireSession() => _session is { Running: true } session ? session :
         throw new InvalidOperationException("请先启动 PLC 采集。");
 
-    internal Task<WriteResult> WriteAsync(PlcTag tag, string text)
+    internal Task<WriteResult> WriteAsync(PlcTag tag, string text, CancellationToken cancellationToken)
     {
         var session = RequireSession();
         if (!session.Active.Tags.ContainsKey(tag.Id))
             throw new InvalidOperationException("点位已移除或尚未应用。");
-        return session.Backend.WriteAsync(tag.Id, text);
+        return session.Backend.WriteAsync(tag.Id, text, cancellationToken);
     }
 
-    /// <summary>
-    /// 按传入顺序逐项写入，复用单点权限、设备队列及回读。结果与输入一一对应。
-    /// 非原子操作，不回滚，失败不重试。配置变更后不会向新的运行会话续写。
-    /// </summary>
-    public async Task<WriteResult[]> WriteManyAsync(params (PlcTag Tag, object Value)[] writes)
+    public Task<WriteResult[]> WriteManyAsync(params (PlcTag Tag, object Value)[] writes) =>
+        WriteManyAsync(CancellationToken.None, writes);
+
+    public Task<WriteResult[]> WriteManyAsync((PlcTag Tag, object Value)[] items, CancellationToken cancellationToken) =>
+        WriteManyAsync(cancellationToken, items);
+
+    /// <summary>按输入顺序合并可共用报文的写入。不回滚、不重试，取消后仍返回已执行项的结果。</summary>
+    public Task<WriteResult[]> WriteManyAsync(CancellationToken cancellationToken, params (PlcTag Tag, object Value)[] writes)
     {
         if (writes == null) throw new ArgumentNullException(nameof(writes));
-        if (writes.Length == 0) return Array.Empty<WriteResult>();
+        if (writes.Length == 0) return Task.FromResult(Array.Empty<WriteResult>());
         var session = RequireSession();
         var plan = session.Active;
         var results = new WriteResult[writes.Length];
         var items = new (string Id, string Text)[writes.Length];
-        // Snapshot caller-owned arrays before the first await.
         for (int i = 0; i < writes.Length; i++)
         {
+            if (cancellationToken.IsCancellationRequested)
+            {
+                results[i] = new WriteResult { Outcome = WriteOutcome.Canceled, Error = "写入已取消，未发送。" };
+                continue;
+            }
             var (tag, value) = writes[i];
             if (tag == null || !plan.Tags.TryGetValue(tag.Id, out var registered) || !ReferenceEquals(registered, tag))
             {
                 results[i] = new WriteResult { Error = "点位未注册或不属于当前采集实例。" };
                 continue;
             }
-            try { items[i] = (tag.Id, PlcTag.FormatWrite(value)); }
+            try { items[i] = (tag.Id, tag.FormatWrite(value)); }
             catch (Exception ex) { results[i] = new WriteResult { Error = ex.Message }; }
         }
-        for (int i = 0; i < items.Length; i++)
+        if (!ReferenceEquals(_session, session) || !session.Running || !ReferenceEquals(session.Active, plan))
         {
-            if (results[i] != null) continue;
-            if (!ReferenceEquals(_session, session) || !session.Running || !ReferenceEquals(session.Active, plan))
-            {
-                results[i] = new WriteResult { Error = "采集已停止或配置已变更，未执行该项。" };
-                continue;
-            }
-            try { results[i] = await session.Backend.WriteAsync(items[i].Id, items[i].Text).ConfigureAwait(false); }
-            catch (Exception ex) { results[i] = new WriteResult { Outcome = WriteOutcome.Unknown, Error = ex.Message }; }
+            for (int i = 0; i < results.Length; i++)
+                results[i] ??= new WriteResult { Error = "采集已停止或配置已变更，未执行该项。" };
+            return Task.FromResult(results);
         }
-        return results;
+        return session.Backend.WriteManyAsync(items, results, cancellationToken);
     }
 
     public Task StopAsync() => CloseAsync(false);
+
+    /// <summary>允许取消等待停止。进入停止流程后会完成连接和订阅清理。</summary>
+    public Task StopAsync(CancellationToken cancellationToken) => CloseAsync(false, cancellationToken);
 
     private async Task EndSessionAsync()
     {
@@ -182,11 +193,12 @@ public sealed partial class PlcManager : IDisposable, IAsyncDisposable
         }
     }
 
-    private async Task CloseAsync(bool dispose)
+    private async Task CloseAsync(bool dispose, CancellationToken cancellationToken = default)
     {
-        await _lifecycle.WaitAsync().ConfigureAwait(false);
+        await _lifecycle.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (dispose) lock (Gate) _disposed = true;
             await EndSessionAsync().ConfigureAwait(false);
         }

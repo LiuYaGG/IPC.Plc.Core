@@ -36,7 +36,7 @@ namespace IPC.Plc.Communication.ModbusRtu
     
     
     
-    public class ModbusRtuClient : IHaGuardedWriteClient, IPlcClient, IPlcBatchReadClient
+    public class ModbusRtuClient : IHaGuardedWriteClient, IPlcClient, IPlcBatchReadClient, IAsyncPlcBatchWriteClient
     {
         private const int MaxReadCoils = NModbusMasterAdapter.MaxReadBits;
         private const int MaxWriteCoils = NModbusMasterAdapter.MaxWriteBits;
@@ -160,6 +160,17 @@ namespace IPC.Plc.Communication.ModbusRtu
                 MaxGapPoints = _driverOptions.MaxBatchGapPoints,
                 DataFormat = _driverOptions.ResolveDataFormat(_options.WordOrder)
             });
+        }
+
+        public int GetBatchWriteCount(IReadOnlyList<PlcBatchWriteRequest> requests, int start)
+            => ModbusBatchWrite.GetCount(requests, start, _driverOptions, _options.WordOrder);
+
+        public async ValueTask<IReadOnlyList<Exception?>> WriteManyAsync(
+            IReadOnlyList<PlcBatchWriteRequest> requests, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var batch = ModbusBatchWrite.Prepare(requests, _driverOptions, _options.WordOrder);
+            return await batch.SendAsync(GetAdapter(), cancellationToken).ConfigureAwait(false);
         }
 
         public void Write(string addressText, PlcDataType dataType, string valueText, int elementCount, int elementOffset)

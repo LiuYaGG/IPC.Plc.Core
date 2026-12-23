@@ -4,8 +4,10 @@ using IPC.Plc.Communication.Core;
 
 namespace IPC.Plc.Drivers.Native.Fuji;
 
-internal sealed class FujiSphClient : NativeTcpClient, IAsyncPlcBatchReadClient, IPlcBatchReadClient
+internal sealed class FujiSphClient : NativeRangeWriteClient, IAsyncPlcBatchReadClient, IPlcBatchReadClient
 {
+    protected override NativeReadRange GetWriteRange(string address, PlcDataType type, int count, int offset) =>
+        FujiSphDriver.Parse(address, type, count, offset);
     private const int HeaderLength = 20;
     private const int DescriptorLength = 6;
     // FEH259 allows 492 data bytes including the six-byte descriptor. Round down

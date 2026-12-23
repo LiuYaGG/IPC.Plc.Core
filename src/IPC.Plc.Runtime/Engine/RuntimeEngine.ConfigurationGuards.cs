@@ -49,7 +49,7 @@ public sealed partial class RuntimeEngine
             if (!IsCurrentDeviceState(state) ||
                 !string.Equals(device.Id, originalDevice.Id, StringComparison.OrdinalIgnoreCase) ||
                 !string.Equals(device.ChannelId, originalDevice.ChannelId, StringComparison.OrdinalIgnoreCase) ||
-                !TryFindTagById(device, originalTag.Id, out group, out TagConfig? currentTag) || currentTag == null ||
+                !TryResolveWriteTag(state, originalTag.Id, out group, out TagConfig? currentTag) || currentTag == null ||
                 !string.Equals(group?.Id ?? string.Empty, originalGroup?.Id ?? string.Empty, StringComparison.OrdinalIgnoreCase) ||
                 !HasSameWriteDefinition(originalDevice, originalTag, device, currentTag))
                 return false;
@@ -65,7 +65,20 @@ public sealed partial class RuntimeEngine
         }
     }
 
+    private static bool TryResolveWriteTag(DeviceRuntimeState state, string id, out GroupConfig? group, out TagConfig? tag)
+    {
+        if (state.ReadPlan.TryGet(id, out var entry) && entry != null &&
+            string.Equals(entry.Tag.Id, id, StringComparison.OrdinalIgnoreCase))
+        {
+            group = entry.Group;
+            tag = entry.Tag;
+            return true;
+        }
+        return TryFindTagById(state.Config, id, out group, out tag);
+    }
+
     private static bool HasSameWriteDefinition(DeviceConfig oldDevice, TagConfig oldTag, DeviceConfig device, TagConfig tag) =>
+        (ReferenceEquals(oldDevice, device) && ReferenceEquals(oldTag, tag)) ||
         string.Equals(ResolveTagAddress(oldDevice, oldTag), ResolveTagAddress(device, tag), StringComparison.Ordinal) &&
         oldTag.DataType == tag.DataType && oldTag.ElementCount == tag.ElementCount &&
         oldTag.ElementOffset == tag.ElementOffset && oldTag.AccessMode == tag.AccessMode &&

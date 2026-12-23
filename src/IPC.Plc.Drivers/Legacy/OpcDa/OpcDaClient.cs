@@ -703,6 +703,8 @@ namespace IPC.Plc.Communication.OpcDa
 
         private static object ParseValue(PlcDataType dataType, string valueText)
         {
+            if (dataType == PlcDataType.DateTime)
+                return PlcTemporal.ToOpcDateTime(valueText);
             if (PlcDataTypeHelper.IsArray(dataType))
             {
                 string[] parts = string.IsNullOrWhiteSpace(valueText)
@@ -787,6 +789,8 @@ namespace IPC.Plc.Communication.OpcDa
                     return Convert.ToSingle(value, CultureInfo.InvariantCulture);
                 case PlcDataType.Double:
                     return Convert.ToDouble(value, CultureInfo.InvariantCulture);
+                case PlcDataType.DateTime:
+                    return PlcTemporal.FromOpcDateTime(value);
                 case PlcDataType.String:
                     return Convert.ToString(value, CultureInfo.InvariantCulture);
                 default:

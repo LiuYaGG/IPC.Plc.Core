@@ -5,7 +5,7 @@ using IPC.Plc.Communication.Core;
 
 namespace IPC.Plc.Drivers.Native.Panasonic;
 
-internal sealed class MewtocolClient : NativeTcpClient, IPlcBatchReadClient, IAsyncPlcBatchReadClient
+internal sealed class MewtocolClient : NativeTcpClient, IPlcBatchReadClient, IAsyncPlcBatchReadClient, IAsyncPlcBatchWriteClient
 {
     private readonly string _station;
 
@@ -77,16 +77,79 @@ internal sealed class MewtocolClient : NativeTcpClient, IPlcBatchReadClient, IAs
     public override async ValueTask WriteAsync(string address, PlcDataType dataType, string valueText,
         int elementOffset, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+        var (point, bytes) = EncodeWrite(address, dataType, valueText, elementOffset);
+        await WriteAreaAsync(point, bytes, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static (MewtocolPoint Point, byte[] Bytes) EncodeWrite(string address, PlcDataType dataType,
+        string valueText, int elementOffset)
+    {
         string[] values = PlcDataTypeHelper.IsArray(dataType)
             ? valueText.Split([',', ';', ' ', '\r', '\n', '\t'], StringSplitOptions.RemoveEmptyEntries)
             : [valueText.Trim()];
         var point = MewtocolPoint.Parse(address, dataType, values.Length, elementOffset);
         if (point.Area == "X")
             throw new PlcTagException("MEWTOCOL external input X is read-only.");
-        byte[] bytes = LittleEndianPlcValue.Encode(dataType, values);
-        // A '%' frame including CR can carry up to 118 characters. A register write
-        // uses 20 fixed characters and four per word; 24 words also align 64-bit values.
-        int maxUnits = point.IsContact ? 8 : 24;
+        return (point, LittleEndianPlcValue.Encode(dataType, values));
+    }
+
+    // A '%' frame including CR can carry up to 118 characters. A register write
+    // uses 20 fixed characters and four per word; 24 words also align 64-bit values.
+    private static int MaxWriteUnits(MewtocolPoint point) => point.IsContact ? 8 : 24;
+
+    public int GetBatchWriteCount(IReadOnlyList<PlcBatchWriteRequest> requests, int start) =>
+        Math.Max(1, PlanWrite(requests, start, null, default).Count);
+
+    public async ValueTask<IReadOnlyList<Exception?>> WriteManyAsync(
+        IReadOnlyList<PlcBatchWriteRequest> requests, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var bytes = new List<byte>(48);
+        var (point, count) = PlanWrite(requests, 0, bytes, cancellationToken);
+        if (count < 2 || count != requests.Count)
+            throw new ArgumentException("MEWTOCOL writes must form one contiguous WD or WC frame.", nameof(requests));
+        await WriteAreaAsync(point, bytes.ToArray(), cancellationToken).ConfigureAwait(false);
+        return new Exception?[count];
+    }
+
+    private static (MewtocolPoint Point, int Count) PlanWrite(IReadOnlyList<PlcBatchWriteRequest> requests,
+        int start, List<byte>? bytes, CancellationToken token)
+    {
+        MewtocolPoint span = default;
+        int i = start;
+        for (; i < requests.Count; i++)
+        {
+            token.ThrowIfCancellationRequested();
+            var item = requests[i];
+            if (item == null || item.ValueText == null || item.ElementCount <= 0 ||
+                item.DataType is PlcDataType.Byte or PlcDataType.ByteArray) break;
+            try
+            {
+                var (point, data) = EncodeWrite(item.Address, item.DataType, item.ValueText, item.ElementOffset);
+                // Match actual write extents, never fill gaps in partially written arrays.
+                if (data.Length > (long)item.ElementCount * PlcDataTypeHelper.GetElementSize(item.DataType) ||
+                    point.Units > MaxWriteUnits(point) - span.Units) break;
+                if (i == start) span = point;
+                else
+                {
+                    if (point.Area != span.Area || point.Start != span.EndExclusive) break;
+                    span = span with { Units = span.Units + point.Units };
+                }
+                bytes?.AddRange(data);
+            }
+            catch (Exception ex) when (ex is PlcTagException or ArgumentException or FormatException or OverflowException)
+            {
+                // The invalid item is handled by the normal single-write path.
+                break;
+            }
+        }
+        return (span, i - start);
+    }
+
+    private async ValueTask WriteAreaAsync(MewtocolPoint point, byte[] bytes, CancellationToken cancellationToken)
+    {
+        int maxUnits = MaxWriteUnits(point);
         for (int start = 0; start < point.Units;)
         {
             int count = Math.Min(point.Units - start, maxUnits);

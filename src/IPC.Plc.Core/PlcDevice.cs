@@ -59,6 +59,8 @@ public abstract class PlcTagCollection
     }
     public PlcSnapshot GetSnapshot(string name) => this[name].Snapshot;
     public Task<WriteResult> WriteAsync(string name, object value) => this[name].WriteAsync(value);
+    public Task<WriteResult> WriteAsync(string name, object value, CancellationToken cancellationToken) =>
+        this[name].WriteAsync(value, cancellationToken);
 
     internal static string CheckedName(string name) => string.IsNullOrWhiteSpace(name)
         ? throw new ArgumentException("名称不能为空。", nameof(name)) : name.Trim();
@@ -71,11 +73,12 @@ public abstract class PlcTagCollection
         return milliseconds;
     }
 
-    internal IEnumerable<TagDefinition> ExportTags(Dictionary<string, PlcTag> lookup)
+    internal IEnumerable<TagDefinition> ExportTags(Dictionary<string, PlcTag> lookup, CancellationToken cancellationToken)
     {
         bool isGroup = this is PlcGroup;
         foreach (var tag in _tags.Values)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             lookup.Add(tag.Id, tag);
             yield return new TagDefinition
             {
@@ -130,13 +133,14 @@ public sealed class PlcDevice : PlcTagCollection
 
     internal PlcStatus Update(PlcStatus status) => Interlocked.Exchange(ref _status, status);
 
-    internal DeviceDefinition Export(Dictionary<string, PlcTag> lookup)
+    internal DeviceDefinition Export(Dictionary<string, PlcTag> lookup, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (FailureRetryDelayMs < 100 || MaxFailureRetryDelayMs < FailureRetryDelayMs)
             throw new ArgumentException($"设备 {DeviceName} 的重试时间无效。");
         if (Connection.TimeoutMilliseconds <= 0)
             throw new ArgumentException($"设备 {DeviceName} 的通信超时须大于零。");
-        var tags = ExportTags(lookup).Concat(_groups.Values.SelectMany(g => g.ExportTags(lookup)));
+        var tags = ExportTags(lookup, cancellationToken).Concat(_groups.Values.SelectMany(g => g.ExportTags(lookup, cancellationToken)));
         return new DeviceDefinition
         {
             Id = Id, Name = DeviceName, Enabled = Enabled, ScanRateMs = Period(ScanRateMs, false),

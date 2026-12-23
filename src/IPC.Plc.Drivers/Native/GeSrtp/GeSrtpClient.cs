@@ -4,9 +4,13 @@ using IPC.Plc.Communication.Core;
 
 namespace IPC.Plc.Drivers.Native.GeSrtp;
 
-internal sealed class GeSrtpClient(PlcConnectionOptions options) : NativeTcpClient(options),
+internal sealed class GeSrtpClient(PlcConnectionOptions options) : NativeRangeWriteClient(options),
     IPlcBatchReadClient, IAsyncPlcBatchReadClient
 {
+    protected override NativeReadRange GetWriteRange(string address, PlcDataType type, int count, int offset) =>
+        ToRange(GeAddress.Parse(address, type, count, offset));
+    protected override int MaxWriteUnits(NativeReadRange range) =>
+        range.Area == "S" ? 0 : range.MaxReadUnits;
     private const int HeaderSize = 56;
     private const int MaxWords = 128;
     private int sequence;

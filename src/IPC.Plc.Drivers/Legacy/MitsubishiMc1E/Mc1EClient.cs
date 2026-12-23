@@ -35,13 +35,14 @@ namespace IPC.Plc.Communication.MitsubishiMc1E
     
     
     
-    public sealed class Mc1EClient : IPlcClient, IPlcBatchReadClient, IAsyncPlcClient, IAsyncPlcBatchReadClient
+    public sealed class Mc1EClient : IPlcClient, IPlcBatchReadClient, IAsyncPlcClient, IAsyncPlcBatchReadClient, IAsyncPlcBatchWriteClient, IPlcStringWriter
     {
         private const int MaxWordPoints = 64;
         private const int MaxBitPoints = 160;
 
         private readonly PlcConnectionOptions _options;
         private readonly bool _hexadecimalXY;
+        private readonly bool _ascii;
         private readonly int _maxBatchGapPoints;
         private TcpClient _tcpClient;
         private NetworkStream _stream;
@@ -58,6 +59,7 @@ namespace IPC.Plc.Communication.MitsubishiMc1E
             McDriverOptions driverOptions = McDriverOptions.Parse(options);
             _maxBatchGapPoints = driverOptions.MaxBatchGapPoints;
             _hexadecimalXY = driverOptions.Hexadecimal1EXY;
+            _ascii = string.Equals(driverOptions.DataCode, "ASCII", StringComparison.OrdinalIgnoreCase);
             if (_options.Port <= 0)
                 _options.Port = 5000;
         }
@@ -110,6 +112,7 @@ namespace IPC.Plc.Communication.MitsubishiMc1E
 
         public async ValueTask ConnectAsync(CancellationToken cancellationToken)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (_options.Transport == NetworkTransport.Udp && _udpClient != null)
                 return;
 
@@ -231,7 +234,8 @@ namespace IPC.Plc.Communication.MitsubishiMc1E
             IList<PlcBatchReadRequest> requests,
             CancellationToken cancellationToken)
         {
-            return await MitsubishiBatchReadExecutor.ReadManyAsync(requests, new MitsubishiAsyncBatchReadContext<Mc1EAddress>
+            cancellationToken.ThrowIfCancellationRequested();
+            var results = await MitsubishiBatchReadExecutor.ReadManyAsync(requests, new MitsubishiAsyncBatchReadContext<Mc1EAddress>
             {
                 BuildAddress = BuildAddress,
                 GetAreaKey = delegate(Mc1EAddress address)
@@ -252,6 +256,8 @@ namespace IPC.Plc.Communication.MitsubishiMc1E
                 MaxGapPoints = _maxBatchGapPoints,
                 GetTypeName = GetTypeName
             }, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            return results;
         }
 
         public void Write(string address, PlcDataType dataType, string valueText, int elementOffset)
@@ -329,6 +335,23 @@ namespace IPC.Plc.Communication.MitsubishiMc1E
             await WriteWordsSegmentedAsync(mcAddress, data, wordCount, cancellationToken).ConfigureAwait(false);
         }
 
+        public int GetBatchWriteCount(IReadOnlyList<PlcBatchWriteRequest> requests, int start)
+            => MitsubishiBatchWrite.Count<Mc1EAddress>(requests, start, BuildAddress, MaxWordPoints, MaxBitPoints);
+
+        public async ValueTask<IReadOnlyList<Exception?>> WriteManyAsync(
+            IReadOnlyList<PlcBatchWriteRequest> requests, CancellationToken cancellationToken)
+        {
+            var batch = MitsubishiBatchWrite.Build<Mc1EAddress>(requests, BuildAddress, MaxWordPoints, MaxBitPoints, cancellationToken);
+            if (batch.Address.IsBitDevice)
+                await WriteBitsAsync(batch.Address, McDataCodec.PackBits(batch.Data, batch.Points), batch.Points, cancellationToken).ConfigureAwait(false);
+            else
+                await WriteWordsAsync(batch.Address, batch.Data, batch.Points, cancellationToken).ConfigureAwait(false);
+            return new Exception?[requests.Count];
+        }
+
+        public ValueTask WriteStringAsync(string address, string value, int capacity, int elementOffset, CancellationToken cancellationToken)
+            => WriteAsync(address, PlcDataType.String, value, capacity, elementOffset, cancellationToken);
+
         public void Dispose()
         {
             Disconnect();
@@ -336,6 +359,7 @@ namespace IPC.Plc.Communication.MitsubishiMc1E
 
         private Mc1EAddress BuildAddress(string address, PlcDataType dataType, int elementOffset)
         {
+            PlcTemporal.EnsureSupported(Protocol, dataType, _options);
             return Mc1EAddress.Parse(address, _hexadecimalXY).ResolveOffset(dataType, elementOffset);
         }
 
@@ -645,7 +669,7 @@ namespace IPC.Plc.Communication.MitsubishiMc1E
 
         private byte[] ReadWords(Mc1EAddress address, int points)
         {
-            return Send(BuildRequest(0x01, address, points, null), 0x81);
+            return Send(0x01, address, points, null);
         }
 
         private async ValueTask<byte[]> ReadWordsAsync(
@@ -653,12 +677,12 @@ namespace IPC.Plc.Communication.MitsubishiMc1E
             int points,
             CancellationToken cancellationToken)
         {
-            return await SendAsync(BuildRequest(0x01, address, points, null), 0x81, cancellationToken).ConfigureAwait(false);
+            return await SendAsync(0x01, address, points, null, cancellationToken).ConfigureAwait(false);
         }
 
         private void WriteWords(Mc1EAddress address, byte[] data, int points)
         {
-            Send(BuildRequest(0x03, address, points, data), 0x83);
+            Send(0x03, address, points, data);
         }
 
         private async ValueTask WriteWordsAsync(
@@ -667,12 +691,12 @@ namespace IPC.Plc.Communication.MitsubishiMc1E
             int points,
             CancellationToken cancellationToken)
         {
-            await SendAsync(BuildRequest(0x03, address, points, data), 0x83, cancellationToken).ConfigureAwait(false);
+            await SendAsync(0x03, address, points, data, cancellationToken).ConfigureAwait(false);
         }
 
         private byte[] ReadBits(Mc1EAddress address, int points)
         {
-            return Send(BuildRequest(0x00, address, points, null), 0x80);
+            return Send(0x00, address, points, null);
         }
 
         private async ValueTask<byte[]> ReadBitsAsync(
@@ -680,12 +704,12 @@ namespace IPC.Plc.Communication.MitsubishiMc1E
             int points,
             CancellationToken cancellationToken)
         {
-            return await SendAsync(BuildRequest(0x00, address, points, null), 0x80, cancellationToken).ConfigureAwait(false);
+            return await SendAsync(0x00, address, points, null, cancellationToken).ConfigureAwait(false);
         }
 
         private void WriteBits(Mc1EAddress address, byte[] packedBits, int points)
         {
-            Send(BuildRequest(0x02, address, points, packedBits), 0x82);
+            Send(0x02, address, points, packedBits);
         }
 
         private async ValueTask WriteBitsAsync(
@@ -694,11 +718,12 @@ namespace IPC.Plc.Communication.MitsubishiMc1E
             int points,
             CancellationToken cancellationToken)
         {
-            await SendAsync(BuildRequest(0x02, address, points, packedBits), 0x82, cancellationToken).ConfigureAwait(false);
+            await SendAsync(0x02, address, points, packedBits, cancellationToken).ConfigureAwait(false);
         }
 
         private byte[] BuildRequest(byte command, Mc1EAddress address, int points, byte[] data)
         {
+            if (_ascii) return Mc1EAscii.BuildRequest(command, address, points, data);
             MemoryStream stream = new MemoryStream();
             stream.WriteByte(command);
             stream.WriteByte(0xFF);
@@ -712,153 +737,134 @@ namespace IPC.Plc.Communication.MitsubishiMc1E
             return stream.ToArray();
         }
 
-        private byte[] Send(byte[] request, byte expectedResponse)
+        private int HeaderLength => _ascii ? 4 : 2;
+
+        // A 5B status is followed by the abnormal code and a reserved byte.
+        private int BodyLength(byte[] header, byte command, int points, out byte status)
         {
+            if (header.Length < HeaderLength)
+                throw McProtocolErrors.Frame("Incomplete MC 1E response.");
+            byte subheader = _ascii ? Mc1EAscii.ReadHexByte(header, 0) : header[0];
+            if (subheader != (command | 0x80))
+                throw McProtocolErrors.Frame("Invalid MC 1E response subheader.");
+            status = _ascii ? Mc1EAscii.ReadHexByte(header, 2) : header[1];
+            int bytes = status == 0x5B ? 2 : status != 0 ? 0 : command switch
+            {
+                0x00 => (points + 1) / 2,
+                0x01 => points * 2,
+                _ => 0
+            };
+            return _ascii ? bytes * 2 : bytes;
+        }
+
+        private byte[] Decode(byte command, byte status, byte[] body)
+        {
+            if (status == 0x5B)
+            {
+                byte high = _ascii ? Mc1EAscii.ReadHexByte(body, 0) : body[0];
+                byte low = _ascii ? Mc1EAscii.ReadHexByte(body, 2) : body[1];
+                throw McProtocolErrors.Mc1E(status, (ushort)((high << 8) | low));
+            }
+            if (status != 0) throw McProtocolErrors.Mc1E(status);
+            return _ascii && body.Length > 0 ? Mc1EAscii.Decode(body, command == 0) : body;
+        }
+
+        private byte[] DecodeDatagram(byte[] response, byte command, int points)
+        {
+            PlcDiagnosticTrace.Record("RX", response);
+            int count = BodyLength(response, command, points, out byte status);
+            if (response.Length != HeaderLength + count)
+                throw McProtocolErrors.Frame("Invalid MC 1E UDP response length.");
+            var body = new byte[count];
+            Buffer.BlockCopy(response, HeaderLength, body, 0, count);
+            byte[] result = Decode(command, status, body);
+            _udpCommunicationConfirmed = true;
+            return result;
+        }
+
+        private byte[] Send(byte command, Mc1EAddress address, int points, byte[] data)
+        {
+            byte[] request = BuildRequest(command, address, points, data);
             try
             {
-            if (!IsConnected)
-                Connect();
-
-            byte[] response;
-            if (_options.Transport == NetworkTransport.Udp)
-            {
-                try
+                if (!IsConnected) Connect();
+                if (command >= 2) PlcHaWrite.BeforeSegment();
+                if (_options.Transport == NetworkTransport.Udp)
                 {
                     DrainPendingUdpResponses();
                     _udpClient.Send(request, request.Length);
+                    PlcDiagnosticTrace.Record("TX", request);
                     IPEndPoint remote = null;
-                    response = _udpClient.Receive(ref remote);
+                    byte[] response = _udpClient.Receive(ref remote);
                     ValidateUdpRemoteEndPoint(remote);
+                    return DecodeDatagram(response, command, points);
                 }
-                catch
-                {
-                    _udpCommunicationConfirmed = false;
-                    throw;
-                }
-            }
-            else
-            {
+
                 _stream.Write(request, 0, request.Length);
-                byte[] header = ReadExact(2);
-                if (header[0] != expectedResponse)
-                    throw McProtocolErrors.Frame("MC 1E response frame type is invalid: 0x" + header[0].ToString("X2"));
-                if (header[1] == 0)
-                    return ReadRemainingData(expectedResponse, request);
-                if (header[1] == 0x5B)
-                {
-                    byte[] detail = ReadExact(2);
-                    throw McProtocolErrors.Mc1E(0x5B, (ushort)((detail[0] << 8) | detail[1]));
-                }
-                throw McProtocolErrors.Mc1E(header[1]);
+                PlcDiagnosticTrace.Record("TX", request);
+                byte[] header = ReadExact(HeaderLength);
+                int count = BodyLength(header, command, points, out byte status);
+                byte[] body = ReadExact(count);
+                PlcDiagnosticTrace.Record("RX", header, body);
+                return Decode(command, status, body);
             }
-
-            if (response == null || response.Length < 2)
-                throw new InvalidOperationException("MC 1E 响应数据无效");
-            if (response[0] != expectedResponse)
-                throw McProtocolErrors.Frame("MC 1E response frame type is invalid: 0x" + response[0].ToString("X2"));
-            if (response[1] == 0)
+            catch (Exception ex)
             {
-                if (_options.Transport == NetworkTransport.Udp)
-                    _udpCommunicationConfirmed = true;
-
-                byte[] data = new byte[response.Length - 2];
-                Buffer.BlockCopy(response, 2, data, 0, data.Length);
-                return data;
-            }
-            if (response[1] == 0x5B)
-            {
-                if (response.Length < 4)
-                    throw new InvalidOperationException("MC 1E 错误响应数据无效");
-                throw McProtocolErrors.Mc1E(0x5B, (ushort)((response[2] << 8) | response[3]));
-            }
-
-            throw McProtocolErrors.Mc1E(response[1]);
-            }
-            catch
-            {
-                if (_options.Transport == NetworkTransport.Udp)
-                    _udpCommunicationConfirmed = false;
+                HandleFailure(ex);
                 throw;
             }
         }
 
         private async ValueTask<byte[]> SendAsync(
-            byte[] request,
-            byte expectedResponse,
-            CancellationToken cancellationToken)
+            byte command, Mc1EAddress address, int points, byte[] data, CancellationToken cancellationToken)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+            byte[] request = BuildRequest(command, address, points, data);
             try
             {
-                if (!IsConnected)
-                    await ConnectAsync(cancellationToken).ConfigureAwait(false);
-
-                byte[] response;
+                if (!IsConnected) await ConnectAsync(cancellationToken).ConfigureAwait(false);
+                if (command >= 2) await PlcHaWrite.BeforeSegmentAsync().ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
                 if (_options.Transport == NetworkTransport.Udp)
                 {
+                    DrainPendingUdpResponses();
+                    using var timeout = CreateUdpOperationCancellationTokenSource(cancellationToken);
                     try
                     {
-                        DrainPendingUdpResponses();
-                        using CancellationTokenSource udpTimeout = CreateUdpOperationCancellationTokenSource(cancellationToken);
-                        await _udpClient.SendAsync(request, request.Length).WaitAsync(udpTimeout.Token).ConfigureAwait(false);
-                        UdpReceiveResult receiveResult = await _udpClient.ReceiveAsync(udpTimeout.Token).ConfigureAwait(false);
-                        response = receiveResult.Buffer;
-                        ValidateUdpRemoteEndPoint(receiveResult.RemoteEndPoint);
+                        await _udpClient.SendAsync(request, timeout.Token).ConfigureAwait(false);
+                        PlcDiagnosticTrace.Record("TX", request);
+                        UdpReceiveResult response = await _udpClient.ReceiveAsync(timeout.Token).ConfigureAwait(false);
+                        ValidateUdpRemoteEndPoint(response.RemoteEndPoint);
+                        return DecodeDatagram(response.Buffer, command, points);
                     }
                     catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
                     {
-                        _udpCommunicationConfirmed = false;
-                        throw new TimeoutException("Mitsubishi MC1E UDP request timed out.", ex);
-                    }
-                    catch
-                    {
-                        _udpCommunicationConfirmed = false;
-                        throw;
+                        throw new TimeoutException("Mitsubishi MC 1E UDP request timed out.", ex);
                     }
                 }
-                else
-                {
-                    await _stream.WriteAsync(request, 0, request.Length, cancellationToken).ConfigureAwait(false);
-                    byte[] header = await ReadExactAsync(2, cancellationToken).ConfigureAwait(false);
-                    if (header[0] != expectedResponse)
-                        throw McProtocolErrors.Frame("MC 1E response frame type is invalid: 0x" + header[0].ToString("X2"));
-                    if (header[1] == 0)
-                        return await ReadRemainingDataAsync(expectedResponse, request, cancellationToken).ConfigureAwait(false);
-                    if (header[1] == 0x5B)
-                    {
-                        byte[] detail = await ReadExactAsync(2, cancellationToken).ConfigureAwait(false);
-                        throw McProtocolErrors.Mc1E(0x5B, (ushort)((detail[0] << 8) | detail[1]));
-                    }
-                    throw McProtocolErrors.Mc1E(header[1]);
-                }
 
-                if (response == null || response.Length < 2)
-                    throw new InvalidOperationException("MC 1E response data is invalid.");
-                if (response[0] != expectedResponse)
-                    throw McProtocolErrors.Frame("MC 1E response frame type is invalid: 0x" + response[0].ToString("X2"));
-                if (response[1] == 0)
-                {
-                    if (_options.Transport == NetworkTransport.Udp)
-                        _udpCommunicationConfirmed = true;
-
-                    byte[] data = new byte[response.Length - 2];
-                    Buffer.BlockCopy(response, 2, data, 0, data.Length);
-                    return data;
-                }
-                if (response[1] == 0x5B)
-                {
-                    if (response.Length < 4)
-                        throw new InvalidOperationException("MC 1E error response data is invalid.");
-                    throw McProtocolErrors.Mc1E(0x5B, (ushort)((response[2] << 8) | response[3]));
-                }
-
-                throw McProtocolErrors.Mc1E(response[1]);
+                await _stream.WriteAsync(request.AsMemory(), cancellationToken).ConfigureAwait(false);
+                PlcDiagnosticTrace.Record("TX", request);
+                byte[] header = await ReadExactAsync(HeaderLength, cancellationToken).ConfigureAwait(false);
+                int count = BodyLength(header, command, points, out byte status);
+                byte[] body = await ReadExactAsync(count, cancellationToken).ConfigureAwait(false);
+                PlcDiagnosticTrace.Record("RX", header, body);
+                return Decode(command, status, body);
             }
-            catch
+            catch (Exception ex)
             {
-                if (_options.Transport == NetworkTransport.Udp)
-                    _udpCommunicationConfirmed = false;
+                HandleFailure(ex);
                 throw;
             }
+        }
+
+        private void HandleFailure(Exception error)
+        {
+            _udpCommunicationConfirmed = false;
+            // There is no transaction ID in 1E. A late reply after cancellation
+            // or a malformed frame must never be consumed by the next operation.
+            if (error is not PlcProtocolException { FailureScope: PlcReadFailureScope.Tag or PlcReadFailureScope.Device })
+                Disconnect();
         }
 
         private CancellationTokenSource CreateUdpOperationCancellationTokenSource(CancellationToken cancellationToken)
@@ -885,43 +891,6 @@ namespace IPC.Plc.Communication.MitsubishiMc1E
 
             if (!_udpRemoteEndPoint.Address.Equals(remote.Address) || _udpRemoteEndPoint.Port != remote.Port)
                 throw new IOException("UDP response endpoint mismatch.");
-        }
-
-        private byte[] ReadRemainingData(byte expectedResponse, byte[] request)
-        {
-            int length = 0;
-            if (expectedResponse == 0x81)
-            {
-                int points = request[10] | (request[11] << 8);
-                length = points * 2;
-            }
-            else if (expectedResponse == 0x80)
-            {
-                int points = request[10] | (request[11] << 8);
-                length = (points + 1) / 2;
-            }
-
-            return length == 0 ? new byte[0] : ReadExact(length);
-        }
-
-        private async ValueTask<byte[]> ReadRemainingDataAsync(
-            byte expectedResponse,
-            byte[] request,
-            CancellationToken cancellationToken)
-        {
-            int length = 0;
-            if (expectedResponse == 0x81)
-            {
-                int points = request[10] | (request[11] << 8);
-                length = points * 2;
-            }
-            else if (expectedResponse == 0x80)
-            {
-                int points = request[10] | (request[11] << 8);
-                length = (points + 1) / 2;
-            }
-
-            return length == 0 ? new byte[0] : await ReadExactAsync(length, cancellationToken).ConfigureAwait(false);
         }
 
         private byte[] ReadExact(int count)

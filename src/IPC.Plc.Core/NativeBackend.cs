@@ -43,12 +43,13 @@ internal sealed class NativeBackend
         return connection.Protocol;
     }
 
-    private ProjectConfig BuildProject(DeviceDefinition[] devices, out Dictionary<string, TagConfig> tags)
+    private ProjectConfig BuildProject(DeviceDefinition[] devices, out Dictionary<string, TagConfig> tags, CancellationToken cancellationToken)
     {
         var project = new ProjectConfig { ProjectId = _projectId };
         tags = new Dictionary<string, TagConfig>();
         foreach (var source in devices)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var protocol = ResolveProtocol(source.Connection);
             var channel = new ChannelConfig
             {
@@ -67,6 +68,7 @@ internal sealed class NativeBackend
             var groups = new Dictionary<string, GroupConfig>();
             foreach (var item in source.Tags)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 var tag = new TagConfig
                 {
                     Id = item.Id, DeviceId = device.Id, GroupId = item.GroupId, Name = item.Name,
@@ -96,25 +98,28 @@ internal sealed class NativeBackend
         return project;
     }
 
-    public Task StartAsync(DeviceDefinition[] devices) => Task.Run(() =>
+    public Task StartAsync(DeviceDefinition[] devices, CancellationToken cancellationToken) => Task.Run(() =>
     {
-        var project = BuildProject(devices, out var tags);
+        var project = BuildProject(devices, out var tags, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
         var engine = _engine = new RuntimeEngine();
         _tags = tags;
         engine.TagValueSampled += OnSample;
         engine.Start(project);
         PublishInitialStates(engine);
         _monitor = MonitorAsync(engine, _stopping.Token);
-    });
+    }, cancellationToken);
 
-    public Task ApplyAsync(DeviceDefinition[] devices) => Task.Run(() =>
+    public Task ApplyAsync(DeviceDefinition[] devices, CancellationToken cancellationToken) => Task.Run(() =>
     {
         var engine = _engine ?? throw new InvalidOperationException("采集未启动。");
-        var project = BuildProject(devices, out var tags);
+        var project = BuildProject(devices, out var tags, cancellationToken);
+        // After the handoff, finish publishing the same configuration as the engine.
+        cancellationToken.ThrowIfCancellationRequested();
         engine.ApplyProject(project);
         _tags = tags;
         PublishInitialStates(engine);
-    });
+    }, cancellationToken);
 
     private void PublishInitialStates(RuntimeEngine engine)
     {
@@ -159,26 +164,51 @@ internal sealed class NativeBackend
         catch (Exception exception) { Faulted(exception); }
     }
 
-    public async Task<WriteResult> WriteAsync(string tagId, string valueText)
+    private static WriteTagRequest CreateRequest(TagConfig tag, string valueText) => new()
+    {
+        ChannelId = "ch-" + tag.DeviceId, DeviceId = tag.DeviceId,
+        GroupId = tag.GroupId, TagId = tag.Id, DataType = tag.DataType.ToString(),
+        ValueText = valueText, Origin = "IPC.Plc.Core"
+    };
+
+    private static WriteResult ToWriteResult(WriteTagResponse result) => new()
+    {
+        Success = result.Success,
+        Error = result.ErrorMessage,
+        Outcome = result.OutcomeUnknown ? WriteOutcome.Unknown : result.Canceled ? WriteOutcome.Canceled :
+            result.Success ? WriteOutcome.Accepted : WriteOutcome.Failed,
+        ReadBackSucceeded = result.ReadBackSucceeded,
+        ReadBackValue = !result.ReadBackSucceeded ? null :
+            result.CurrentValue.Value is Array array ? array.Clone() : result.CurrentValue.Value
+    };
+
+    public async Task<WriteResult> WriteAsync(string tagId, string valueText, CancellationToken cancellationToken)
     {
         var engine = _engine ?? throw new InvalidOperationException("采集未启动。");
         if (!_tags.TryGetValue(tagId, out var tag))
             throw new InvalidOperationException("点位已移除或尚未应用。");
-        var result = await engine.WriteTagAsync(new WriteTagRequest
+        return ToWriteResult(await engine.WriteTagAsync(CreateRequest(tag, valueText), cancellationToken).ConfigureAwait(false));
+    }
+
+    public async Task<WriteResult[]> WriteManyAsync((string Id, string Text)[] items, WriteResult[] results,
+        CancellationToken cancellationToken)
+    {
+        var engine = _engine;
+        var tags = _tags;
+        var requests = new WriteTagRequest[items.Length];
+        for (int i = 0; i < items.Length; i++)
         {
-            ChannelId = "ch-" + tag.DeviceId, DeviceId = tag.DeviceId,
-            GroupId = tag.GroupId, TagId = tag.Id, DataType = tag.DataType.ToString(),
-            ValueText = valueText, Origin = "IPC.Plc.Core"
-        }).ConfigureAwait(false);
-        return new WriteResult
-        {
-            Success = result.Success,
-            Error = result.ErrorMessage,
-            Outcome = result.OutcomeUnknown ? WriteOutcome.Unknown : result.Success ? WriteOutcome.Accepted : WriteOutcome.Failed,
-            ReadBackSucceeded = result.ReadBackSucceeded,
-            ReadBackValue = !result.ReadBackSucceeded ? null :
-                result.CurrentValue.Value is Array array ? array.Clone() : result.CurrentValue.Value
-        };
+            if (results[i] != null) continue;
+            if (engine == null || !tags.TryGetValue(items[i].Id, out var tag))
+                results[i] = new WriteResult { Error = "采集已停止或点位已移除。" };
+            else
+                requests[i] = CreateRequest(tag, items[i].Text);
+        }
+        if (engine == null) return results;
+        var responses = await engine.WriteTagsAsync(requests, cancellationToken).ConfigureAwait(false);
+        for (int i = 0; i < results.Length; i++)
+            results[i] ??= ToWriteResult(responses[i]);
+        return results;
     }
 
     public async Task StopAsync()

@@ -87,6 +87,34 @@ cpu.AddTag("原始数据", "DB1.DBB20", PlcDataType.ByteArray, length: 16);
 
 在 Windows 上运行根目录的 `打包.ps1`，生成 `artifacts/packages` 下的三个 NuGet 包。发布新版本前请修改 Directory.Build.props 内的 Version，避免 NuGet 使用旧版本缓存。
 
+## 三菱 1E 和西门子字符串
+
+- 三菱 MC 1E 支持 TCP、UDP。默认使用 Binary，ASCII 模式可在启动前设置 `device.Connection.DriverOptionsJson = "{\"mcDataCode\":\"ASCII\"}";`。
+- 西门子 S7 的 STRING 单读、批读都只返回配置长度以内的内容。例如 PLC 的容量为 254、当前长度为 31、客户端配置为 30 时，返回前 30 个字节。空头仍返回空串。当前长度超过 PLC 自身容量、有效数据不足等错误仍会被报告。写入规则保持不变。
+
+## 日期和时间
+
+以下类型均为标量。可用 `PlcTemporal.Supports(protocol, type, device.Connection)` 检查设备配置是否支持指定的时间类型。
+
+| 驱动 | 支持的 PlcDataType | 配置和精度 |
+| --- | --- | --- |
+| Siemens S7 | Date、TimeOfDay、DateTime、Time，S7-1500 还支持 LongTime | DateTime 默认在 S7-300/400 使用 8 字节 DT，在 S7-1200/1500 使用 12 字节 DTL。可用 DateTimeFormat 指定 Auto、DT 或 DTL。 |
+| Rockwell Logix | Time、LongTime、DateTime | ControllerFamily 选择 5580、5380、5480 或 5590，FirmwareMajor 填实际固件主版本，至少为 34。TIME 和 DT 使用微秒，LTIME 使用纳秒。 |
+| 三菱 MC 3E/4E | Time | 有符号 32 位毫秒 |
+| OPC UA、OPC DA | DateTime | 节点须为日期时间类型 |
+| Virtual PLC | Date、TimeOfDay、DateTime、Time、LongTime | 支持本地读写验证 |
+
+```csharp
+var s7 = manager.AddSiemensS7("S7", "192.168.1.10");
+s7.Connection.DriverOptionsJson = "{\"controllerProfile\":\"S7-1500\",\"DateTimeFormat\":\"DTL\"}";
+var clock = s7.AddTag("时钟", "DB1.DBB0", PlcDataType.DateTime);
+var ab = manager.AddRockwellCip("AB", "192.168.1.11");
+ab.Connection.DriverOptionsJson = "{\"controllerProfile\":\"Logix\",\"ControllerFamily\":\"5580\",\"FirmwareMajor\":34}";
+var duration = ab.AddTag<TimeSpan>("周期", "CycleTime");
+```
+
+`AddTag<DateTime>` 和 `AddTag<TimeSpan>` 分别映射到 DateTime 和 Time。DateOnly 和 TimeOnly 分别映射到 Date 和 TimeOfDay。日期文本可写为 `2024-02-29`，时长可写为 `-00:00:00.125`。使用数字时，Time 和 TimeOfDay 的单位为毫秒，LongTime 的单位为纳秒。无法精确转换为 .NET 时间类型时，可用 `GetValue<string>()` 保留纳秒精度。
+
 ## 批量写入与通信确认
 
 在同一个已启动的 PlcManager 实例中注册可写点位后，可以一次提交多个点位。
@@ -98,7 +126,12 @@ cpu.AddTag("原始数据", "DB1.DBB20", PlcDataType.ByteArray, length: 16);
         if (result.ReadBackSucceeded) Console.WriteLine(result.ReadBackValue);
     }
 
-- 按传入顺序逐点执行并返回结果，每项复用原有设备队列。允许部分成功，不保证使用同一个协议报文，也没有跨点事务或自动回滚。
+- 同一设备的相邻请求会在协议允许的范围内合并。Modbus TCP/UDP/RTU/ASCII、三菱 MC 1E/3E/4E 和 FX、Q/L 串口、S7、欧姆龙 FINS、基恩士 KV、永宏 FACON、松下 MEWTOCOL-COM 支持按地址合并。
+- 汇川 Easy、信捷 XD/XL 内部协议、丰炜 VS、LS XGT、Azbil CPL、松下 MEWTOCOL-DAT 字区、富士 SPH、GE SRTP、安川 MEMOBUS、TOYOPUC、横河 FA-M3 仅在合并结果等价于一次合法的同类型数组写入时合并。
+- Logix CIP 使用 Multiple Service Packet，倍福 ADS 使用 Sum Write，OPC UA 使用多节点 Write。
+- 不补写地址间隙。无法合并的请求和需要逐项授权的写入沿用单点流程。结果按输入顺序返回，允许部分成功。发送后不会自动拆分重发，也不提供跨点事务或自动回滚。
+- 写入可以传入 `CancellationToken`，例如 `await manager.WriteManyAsync(token, (speed, (short)120), (running, true))` 或 `await speed.WriteAsync((short)120, token)`。取消后未发送的项返回 Canceled，已确认的项保留 Accepted，回读被取消时 ReadBackSucceeded 为 false。同步驱动可能需要等待当前 I/O 返回。
+- `StartAsync(token)` 和 `ApplyAsync(token)` 支持在等待及准备配置时取消。配置进入引擎后会完成本次应用。`StopAsync(token)` 支持取消等待，开始停机后会完成资源清理。
 - WriteAsync 与 WriteManyAsync 都返回写入结果。Accepted 表示驱动接受了写入，ReadBackSucceeded 表示取得了有效回读值。需要确认实际控制效果时，请核对 ReadBackValue。请求已发出但未收到确认时，默认 Success=true、Outcome=Unknown，未回读，不能据此确认已执行。明确拒绝、未发出和无法判明是否已发出的失败不会按成功处理。请核对现场状态，避免重复执行。
 - OPC UA 点位必须匹配实际数据类型。String 的 length 为范围上限，偏移从 0 开始，写入仅修改输入字符覆盖的范围，拒绝空值和超长输入。服务器需要支持 IndexRange。ByteArray 写入前读取节点数据类型以区分 ByteString 和 Byte 数组。
 - OPC UA 通过设备连接参数 OpcUaQueueSize 设置每个监控项的请求队列长度，默认 16，范围 1 至 1024。服务器可调整实际队列和采样间隔。短于采样间隔的脉冲应在设备端锁存或计数。

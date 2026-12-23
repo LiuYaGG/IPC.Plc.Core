@@ -100,6 +100,30 @@ public sealed class PlcTag
             value = typed;
             return true;
         }
+        if (sample.Quality == TagQuality.Good && sample.Value is string text && PlcTemporal.IsTemporal(DataType))
+        {
+            try
+            {
+                object? converted = null;
+                if (typeof(T) == typeof(DateTime) && DataType == PlcDataType.DateTime)
+                    converted = PlcTemporal.ToOpcDateTime(text);
+                if (typeof(T) == typeof(DateTime) && DataType == PlcDataType.Date)
+                    converted = PlcTemporal.ParseDate(text);
+                if (typeof(T) == typeof(TimeSpan) && DataType is PlcDataType.Time or PlcDataType.LongTime or PlcDataType.TimeOfDay)
+                    converted = TimeSpan.FromTicks(PlcTemporal.ToUnits(DataType, text, 100m));
+#if NET8_0_OR_GREATER
+                if (typeof(T) == typeof(DateOnly) && DataType == PlcDataType.Date)
+                    converted = DateOnly.FromDateTime(PlcTemporal.ParseDate(text));
+                if (typeof(T) == typeof(TimeOnly) && DataType == PlcDataType.TimeOfDay)
+                    converted = new TimeOnly(PlcTemporal.ToUnits(DataType, text, 100m));
+#endif
+                if (converted is T exact) { value = exact; return true; }
+            }
+            catch (Exception ex) when (ex is FormatException or OverflowException or ArgumentException)
+            {
+                // Nanosecond values that cannot be represented exactly remain available as text.
+            }
+        }
         value = default!;
         return false;
     }
@@ -107,15 +131,20 @@ public sealed class PlcTag
     public T GetValue<T>() => TryGetValue<T>(out var value) ? value :
         throw new InvalidOperationException($"点位 {Name} 无可用的 {typeof(T).Name} 值，当前质量为 {Snapshot.Quality}。");
 
-    public Task<WriteResult> WriteAsync(object value)
+    public Task<WriteResult> WriteAsync(object value) => WriteAsync(value, CancellationToken.None);
+
+    public Task<WriteResult> WriteAsync(object value, CancellationToken cancellationToken)
     {
+        if (cancellationToken.IsCancellationRequested)
+            return Task.FromResult(new WriteResult { Outcome = WriteOutcome.Canceled, Error = "写入已取消，未发送。" });
         if (value == null) throw new ArgumentNullException(nameof(value));
-        return _manager.WriteAsync(this, FormatWrite(value));
+        return _manager.WriteAsync(this, FormatWrite(value), cancellationToken);
     }
 
-    internal static string FormatWrite(object value)
+    internal string FormatWrite(object value)
     {
         if (value == null) throw new ArgumentNullException(nameof(value));
+        if (PlcTemporal.IsTemporal(DataType)) return PlcTemporal.FormatInput(DataType, value);
         if (value is Array { Rank: not 1 }) throw new ArgumentException("仅支持一维数组。", nameof(value));
         return value is Array array
             ? string.Join(",", array.Cast<object>().Select(Format))
@@ -127,6 +156,12 @@ public sealed class PlcTag
     internal static PlcDataType Resolve(Type type)
     {
         if (type == typeof(string)) return PlcDataType.String;
+        if (type == typeof(DateTime)) return PlcDataType.DateTime;
+        if (type == typeof(TimeSpan)) return PlcDataType.Time;
+#if NET8_0_OR_GREATER
+        if (type == typeof(DateOnly)) return PlcDataType.Date;
+        if (type == typeof(TimeOnly)) return PlcDataType.TimeOfDay;
+#endif
         bool array = type.IsArray && type.GetArrayRank() == 1;
         var element = array ? type.GetElementType()! : type;
         if (element == typeof(bool)) return array ? PlcDataType.BoolArray : PlcDataType.Bool;

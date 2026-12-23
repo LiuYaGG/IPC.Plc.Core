@@ -19,6 +19,8 @@ using System.Globalization;
 using System.IO;
 using System.IO.Ports;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using IPC.Plc.Drivers.Legacy.Mitsubishi;
 using IPC.Plc.Communication.Core;
 using IPC.Plc.Communication.MitsubishiMc;
@@ -34,7 +36,7 @@ namespace IPC.Plc.Communication.MitsubishiQlSerial
     
     
     
-    public sealed class MitsubishiQlSerialClient : IPlcClient, IPlcBatchReadClient
+    public sealed class MitsubishiQlSerialClient : IPlcClient, IPlcBatchReadClient, IAsyncPlcBatchWriteClient
     {
         private const byte Enq = 0x05;
         private const byte Stx = 0x02;
@@ -162,6 +164,24 @@ namespace IPC.Plc.Communication.MitsubishiQlSerial
             WriteWordsSegmented(qlAddress, data, wordCount);
         }
 
+        public int GetBatchWriteCount(IReadOnlyList<PlcBatchWriteRequest> requests, int start)
+            => MitsubishiBatchWrite.Count<MitsubishiQlSerialAddress>(requests, start, BuildAddress, MaxWordPoints, MaxBitPoints);
+
+        public async ValueTask<IReadOnlyList<Exception?>> WriteManyAsync(
+            IReadOnlyList<PlcBatchWriteRequest> requests, CancellationToken cancellationToken)
+        {
+            var batch = MitsubishiBatchWrite.Build<MitsubishiQlSerialAddress>(requests, BuildAddress, MaxWordPoints, MaxBitPoints, cancellationToken);
+            await PlcClientInvoker.InvokeSynchronousWriteAsync(() =>
+            {
+                EnsureConnected();
+                if (batch.Address.IsBitDevice)
+                    WriteBits(batch.Address, Array.ConvertAll(batch.Data, b => b != 0), batch.Points);
+                else
+                    WriteWords(batch.Address, batch.Data, batch.Points);
+            }, cancellationToken).ConfigureAwait(false);
+            return new Exception?[requests.Count];
+        }
+
         public void Dispose()
         {
             Disconnect();
@@ -169,6 +189,7 @@ namespace IPC.Plc.Communication.MitsubishiQlSerial
 
         private MitsubishiQlSerialAddress BuildAddress(string address, PlcDataType dataType, int elementOffset)
         {
+            PlcTemporal.EnsureSupported(Protocol, dataType, _options);
             return MitsubishiQlSerialAddress.Parse(address).ResolveOffset(dataType, elementOffset);
         }
 
@@ -347,7 +368,7 @@ namespace IPC.Plc.Communication.MitsubishiQlSerial
             {
                 _channelLease.ApplyTimeout();
             string requestData = BuildRequestData(command, subcommand, address, points, data);
-            SendRequest(requestData);
+            SendRequest(requestData, true);
             ReadCompletionResponse();
             }
         }
@@ -362,7 +383,7 @@ namespace IPC.Plc.Communication.MitsubishiQlSerial
                    (data ?? string.Empty);
         }
 
-        private void SendRequest(string requestData)
+        private void SendRequest(string requestData, bool writing = false)
         {
             string header = BuildHeader();
             string checksum = ComputeSumText(header + requestData, false);
@@ -372,7 +393,9 @@ namespace IPC.Plc.Communication.MitsubishiQlSerial
             frame[0] = Enq;
             Buffer.BlockCopy(bytes, 0, frame, 1, bytes.Length);
             _serialPort.DiscardInBuffer();
+            if (writing) PlcHaWrite.BeforeSegment();
             _serialPort.Write(frame, 0, frame.Length);
+            PlcDiagnosticTrace.Record("TX", frame);
         }
 
         private string ReadDataResponse()

@@ -35,13 +35,14 @@ namespace IPC.Plc.Communication.SiemensS7
     
     
     
-    public sealed class S7Client : IHaGuardedWriteClient, IPlcClient, IPlcBatchReadClient, IAsyncPlcClient, IAsyncPlcBatchReadClient, IPlcStringWriter
+    public sealed partial class S7Client : IHaGuardedWriteClient, IPlcClient, IPlcBatchReadClient, IAsyncPlcClient, IAsyncPlcBatchReadClient, IPlcStringWriter, IAsyncPlcBatchWriteClient
     {
         private const int DefaultPduSize = 240;
         private TcpClient _tcpClient;
         private NetworkStream _stream;
         private ushort _sequence;
         private readonly PlcConnectionOptions _options;
+        internal PlcConnectionOptions Options => _options;
         private readonly int _maxItemsPerRequest;
         private int _pduSize;
         private bool _negotiated;
@@ -156,9 +157,9 @@ namespace IPC.Plc.Communication.SiemensS7
                 return new PlcReadResult(0, GetTypeName(dataType), stringValue);
             }
 
-            int byteCount = S7DataCodec.GetReadByteCount(dataType, s7Address.BitOffset, elementCount);
+            int byteCount = S7DataCodec.GetReadByteCount(dataType, s7Address.BitOffset, elementCount, _options);
             byte[] data = ReadBytes(s7Address, byteCount);
-            object value = S7DataCodec.Decode(dataType, data, s7Address.BitOffset, elementCount);
+            object value = S7DataCodec.DecodeForDevice(dataType, data, s7Address.BitOffset, elementCount, _options);
             return new PlcReadResult(0, GetTypeName(dataType), value);
         }
 
@@ -183,9 +184,9 @@ namespace IPC.Plc.Communication.SiemensS7
                 return new PlcReadResult(0, GetTypeName(dataType), stringValue);
             }
 
-            int byteCount = S7DataCodec.GetReadByteCount(dataType, s7Address.BitOffset, elementCount);
+            int byteCount = S7DataCodec.GetReadByteCount(dataType, s7Address.BitOffset, elementCount, _options);
             byte[] data = await ReadBytesAsync(s7Address, byteCount, cancellationToken).ConfigureAwait(false);
-            object value = S7DataCodec.Decode(dataType, data, s7Address.BitOffset, elementCount);
+            object value = S7DataCodec.DecodeForDevice(dataType, data, s7Address.BitOffset, elementCount, _options);
             return new PlcReadResult(0, GetTypeName(dataType), value);
         }
 
@@ -198,6 +199,7 @@ namespace IPC.Plc.Communication.SiemensS7
             {
                 return S7BatchReadExecutor.ReadMany(requests, new S7BatchReadContext
                 {
+                    Options = _options,
                     BuildAddress = BuildAddress,
                     ReadBytes = ReadBytes,
                     GetTypeName = GetTypeName,
@@ -218,6 +220,7 @@ namespace IPC.Plc.Communication.SiemensS7
             {
                 return await S7BatchReadExecutor.ReadManyAsync(requests, new S7AsyncBatchReadContext
                 {
+                    Options = _options,
                     BuildAddress = BuildAddress,
                     ReadBytesAsync = ReadBytesAsync,
                     GetTypeName = GetTypeName,
@@ -241,9 +244,7 @@ namespace IPC.Plc.Communication.SiemensS7
 
             int writeCount = S7DataCodec.GetElementCount(dataType, valueText, 1);
             S7Address s7Address = BuildAddress(address, dataType, elementOffset);
-            byte[] data = dataType == PlcDataType.String
-                ? S7DataCodec.EncodeString(valueText, elementCount)
-                : S7DataCodec.Encode(dataType, valueText);
+            byte[] data = EncodeValue(dataType, valueText, elementCount);
 
             if (S7DataCodec.IsBoolType(dataType))
             {
@@ -277,9 +278,7 @@ namespace IPC.Plc.Communication.SiemensS7
 
             int writeCount = S7DataCodec.GetElementCount(dataType, valueText, 1);
             S7Address s7Address = BuildAddress(address, dataType, elementOffset);
-            byte[] data = dataType == PlcDataType.String
-                ? S7DataCodec.EncodeString(valueText, elementCount)
-                : S7DataCodec.Encode(dataType, valueText);
+            byte[] data = EncodeValue(dataType, valueText, elementCount);
 
             if (S7DataCodec.IsBoolType(dataType))
             {
@@ -293,6 +292,18 @@ namespace IPC.Plc.Communication.SiemensS7
         public void Dispose()
         {
             Disconnect();
+        }
+
+        private byte[] EncodeValue(PlcDataType dataType, string valueText, int elementCount)
+        {
+            if (PlcTemporal.IsTemporal(dataType))
+            {
+                if (elementCount != 1) throw new ArgumentException("S7 时间类型仅支持单个元素。");
+                return S7TemporalCodec.Encode(dataType, valueText, _options);
+            }
+            return dataType == PlcDataType.String
+                ? S7DataCodec.EncodeString(valueText, elementCount)
+                : S7DataCodec.Encode(dataType, valueText);
         }
 
         internal int MaxItemsPerRequest { get { return _maxItemsPerRequest; } }
@@ -315,7 +326,7 @@ namespace IPC.Plc.Communication.SiemensS7
 
             try
             {
-                S7BatchReadContext context = new S7BatchReadContext { BuildAddress = BuildAddress };
+                S7BatchReadContext context = new S7BatchReadContext { BuildAddress = BuildAddress, Options = _options };
                 List<S7BatchReadItem> items = new List<S7BatchReadItem>(requests.Count);
                 for (int i = 0; i < requests.Count; i++)
                 {
@@ -699,8 +710,11 @@ namespace IPC.Plc.Communication.SiemensS7
                 throw new InvalidOperationException("PLC is not connected.");
 
             byte[] packet = WrapS7(s7Payload);
-            if (s7Payload.Length > 10 && s7Payload[10] == 5) await PlcHaWrite.BeforeSegmentAsync().ConfigureAwait(false);
+            bool writing = s7Payload.Length > 10 && s7Payload[10] == 5;
+            if (writing) await PlcHaWrite.BeforeSegmentAsync().ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
             await _stream.WriteAsync(packet, 0, packet.Length, cancellationToken).ConfigureAwait(false);
+            if (writing) PlcWriteDelivery.Transmitted();
             PlcDiagnosticTrace.Record("TX", packet);
             return await ReadTpktAsync(cancellationToken).ConfigureAwait(false);
         }

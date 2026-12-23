@@ -22,7 +22,7 @@ namespace IPC.Plc.Communication.SiemensS7
                 throw new ArgumentOutOfRangeException("ElementCount");
 
             S7Address address = context.BuildAddress(request.Address, request.DataType, request.ElementOffset);
-            int byteCount = S7DataCodec.GetReadByteCount(request.DataType, address.BitOffset, request.ElementCount);
+            int byteCount = S7DataCodec.GetReadByteCount(request.DataType, address.BitOffset, request.ElementCount, context.Options);
             return new S7BatchReadItem
             {
                 Index = index,
@@ -43,7 +43,7 @@ namespace IPC.Plc.Communication.SiemensS7
                 throw new ArgumentOutOfRangeException("ElementCount");
 
             S7Address address = context.BuildAddress(request.Address, request.DataType, request.ElementOffset);
-            int byteCount = S7DataCodec.GetReadByteCount(request.DataType, address.BitOffset, request.ElementCount);
+            int byteCount = S7DataCodec.GetReadByteCount(request.DataType, address.BitOffset, request.ElementCount, context.Options);
             return new S7BatchReadItem
             {
                 Index = index,

@@ -106,11 +106,12 @@ public sealed partial class PlcManager
         NetworkTransport transport = NetworkTransport.Tcp) =>
         AddDevice(name, new PlcConnectionOptions { Protocol = protocol, Host = host, Port = port, Transport = transport });
 
-    private PlcDevice AddModbus(string name, string host, int port, byte unitId, NetworkTransport transport) =>
+    private PlcDevice AddModbus(string name, string host, int port, byte unitId, NetworkTransport transport,
+        PlcWordOrder wordOrder = PlcWordOrder.ABCD, string? stringEncoding = null) =>
         AddDevice(name, new PlcConnectionOptions
         {
             Protocol = transport == NetworkTransport.Tcp ? PlcProtocol.ModbusTcp : PlcProtocol.ModbusUdp,
             Host = host, Port = port, Transport = transport, Rack = unitId,
-            DriverOptionsJson = "{\"modbusUnitId\":" + unitId.ToString(System.Globalization.CultureInfo.InvariantCulture) + "}"
+            WordOrder = wordOrder, DriverOptionsJson = DriverJson(new { modbusUnitId = unitId, stringEncoding })
         });
 }

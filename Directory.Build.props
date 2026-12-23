@@ -3,9 +3,9 @@
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <Version>1.0.3</Version>
+    <Version>2.0.0</Version>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
-    <PackageReleaseNotes>新增中英文 XML API 文档和 IntelliSense 提示。增加数组局部写入、原始值写入、字节读写及桌面工程配置映射，扩展 PLC 驱动和 OPC UA 兼容性。未收到写入确认时 Success=false，Outcome=Unknown，请勿自动重试。</PackageReleaseNotes>
+    <PackageReleaseNotes>为全部 68 个内置驱动提供独立的 Add 方法，支持按协议配置端口、站号、帧编码和字序。保留已有快捷方法和 AddDevice 接口，附带双语 XML 注释及西门子 S7 示例。</PackageReleaseNotes>
     <Authors>IPC</Authors>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
     <Deterministic>true</Deterministic>

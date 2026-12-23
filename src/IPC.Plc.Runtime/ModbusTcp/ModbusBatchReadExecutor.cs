@@ -20,6 +20,7 @@ namespace IPC.Plc.Communication.ModbusTcp
         public int MaxReadRegisters { get; set; }
         public int MaxGapPoints { get; set; }
         public PlcBatchReadRecovery Recovery { get; set; }
+        public System.Text.Encoding StringEncoding { get; set; } = System.Text.Encoding.ASCII;
         public ModbusDataFormat DataFormat { get; set; }
     }
 
@@ -33,6 +34,7 @@ namespace IPC.Plc.Communication.ModbusTcp
         public int MaxReadRegisters { get; set; }
         public int MaxGapPoints { get; set; }
         public PlcBatchReadRecovery Recovery { get; set; }
+        public System.Text.Encoding StringEncoding { get; set; } = System.Text.Encoding.ASCII;
         public ModbusDataFormat DataFormat { get; set; }
     }
 
@@ -302,7 +304,7 @@ namespace IPC.Plc.Communication.ModbusTcp
 
                 object value = item.Kind == ReadKind.RegisterBit
                     ? ModbusDataCodec.DecodeRegisterBits(item.Request.DataType, itemData, item.BitIndex, item.ValueCount)
-                    : ModbusDataCodec.DecodeRegisters(item.Request.DataType, itemData, item.ValueCount, context.DataFormat);
+                    : ModbusDataCodec.DecodeRegisters(item.Request.DataType, itemData, item.ValueCount, context.DataFormat, item.Request.ElementOffset, context.StringEncoding);
                 string typeName = context.GetTypeName(item.Area) + (item.Kind == ReadKind.RegisterBit ? ".BIT" : string.Empty);
                 return PlcBatchReadResult.FromSuccess(item.Request, new PlcReadResult(context.GetTypeCode(item.Area), typeName, value));
             }
@@ -338,7 +340,7 @@ namespace IPC.Plc.Communication.ModbusTcp
 
                 object value = item.Kind == ReadKind.RegisterBit
                     ? ModbusDataCodec.DecodeRegisterBits(item.Request.DataType, itemData, item.BitIndex, item.ValueCount)
-                    : ModbusDataCodec.DecodeRegisters(item.Request.DataType, itemData, item.ValueCount, context.DataFormat);
+                    : ModbusDataCodec.DecodeRegisters(item.Request.DataType, itemData, item.ValueCount, context.DataFormat, item.Request.ElementOffset, context.StringEncoding);
                 string typeName = context.GetTypeName(item.Area) + (item.Kind == ReadKind.RegisterBit ? ".BIT" : string.Empty);
                 return PlcBatchReadResult.FromSuccess(item.Request, new PlcReadResult(context.GetTypeCode(item.Area), typeName, value));
             }
@@ -407,6 +409,7 @@ namespace IPC.Plc.Communication.ModbusTcp
             public static BatchReadItem Create(int index, PlcBatchReadRequest request)
             {
                 ModbusAddress address = ModbusAddress.Parse(request.Address, request.DataType);
+                address.ValidateRange(request.DataType, request.ElementCount, request.ElementOffset);
                 if (address.IsBitArea)
                     return CreateBitItem(index, request, address);
                 if (ModbusDataCodec.IsBitOnlyType(request.DataType))
@@ -438,11 +441,9 @@ namespace IPC.Plc.Communication.ModbusTcp
             {
                 bool usesCount = PlcDataTypeHelper.IsArray(request.DataType) || request.DataType == PlcDataType.String;
                 int valueCount = usesCount ? request.ElementCount : 1;
-                int registerOffset = PlcDataTypeHelper.IsArray(request.DataType)
-                    ? ModbusDataCodec.GetRegisterOffset(request.DataType, request.ElementOffset)
-                    : 0;
+                int registerOffset = ModbusDataCodec.GetRegisterOffset(request.DataType, request.ElementOffset);
                 ModbusAddress start = address.OffsetRegisters(registerOffset);
-                int registerCount = ModbusDataCodec.GetRegisterCount(request.DataType, valueCount);
+                int registerCount = ModbusDataCodec.GetRegisterCount(request.DataType, valueCount, request.ElementOffset);
                 return Create(index, request, start.Area, ReadKind.Register, start.Address, registerCount, valueCount, -1);
             }
 

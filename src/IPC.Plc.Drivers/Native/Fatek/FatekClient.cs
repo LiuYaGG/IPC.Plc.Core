@@ -1,12 +1,14 @@
+using System.Buffers.Binary;
 using System.Globalization;
 using System.Text;
 using IPC.Plc.Communication.Core;
 
 namespace IPC.Plc.Drivers.Native.Fatek;
 
-internal sealed partial class FatekClient : NativeTcpClient, IPlcBatchReadClient, IAsyncPlcBatchReadClient, IAsyncPlcBatchWriteClient
+internal sealed partial class FatekClient : NativeTcpClient, IPlcBatchReadClient, IAsyncPlcBatchReadClient, IAsyncPlcBatchWriteClient, IPlcStringWriter
 {
     private readonly int station;
+    private readonly AsciiRegisters registers;
     private static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
 
     public FatekClient(PlcConnectionOptions options) : base(options, supportsUdp: true)
@@ -14,11 +16,17 @@ internal sealed partial class FatekClient : NativeTcpClient, IPlcBatchReadClient
         if (options.Rack is < 1 or > 254)
             throw new ArgumentOutOfRangeException(nameof(options), "永宏 FACON 站号应为 1～254。");
         station = options.Rack;
+        registers = new AsciiRegisters(options);
     }
 
     public override async ValueTask<PlcReadResult> ReadAsync(string address, PlcDataType dataType, int elementCount, int elementOffset, CancellationToken cancellationToken)
     {
-        var point = FatekAddress.Parse(address, dataType, elementCount, elementOffset);
+        var point = FatekAddress.Parse(address, dataType, elementCount, elementOffset, registers.RawNumbers);
+        if (point.Registers is { } span)
+        {
+            var data = await ReadWordsAsync(point, span.Offset, span.Words, cancellationToken).ConfigureAwait(false);
+            return Result(dataType, registers.Decode(span, dataType, elementCount, data));
+        }
         var array = PlcDataTypeHelper.IsArray(dataType) ? PlcDataTypeHelper.CreateArray(dataType, elementCount) : null;
         for (int i = 0; i < elementCount;)
         {
@@ -33,22 +41,68 @@ internal sealed partial class FatekClient : NativeTcpClient, IPlcBatchReadClient
         return Result(dataType, array!);
     }
 
+    private async ValueTask<byte[]> ReadWordsAsync(FatekAddress point, int offset, int count, CancellationToken token)
+    {
+        var bytes = new byte[count * 2];
+        for (int i = 0; i < count;)
+        {
+            int size = Math.Min(count - i, point.MaxElementsPerFrame);
+            var data = await RequestAsync("46", CountHex(size) + point.At(offset + i), size * 4, false, token).ConfigureAwait(false);
+            for (int j = 0; j < size; j++)
+            {
+                var word = (ushort)Decode(data.AsSpan(j * 4, 4), PlcDataType.UInt16);
+                BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan((i + j) * 2), word);
+            }
+            i += size;
+        }
+        return bytes;
+    }
+
+    private static void AppendWords(StringBuilder payload, byte[] data)
+    {
+        for (int i = 0; i < data.Length; i += 2)
+            payload.Append(BinaryPrimitives.ReadUInt16BigEndian(data.AsSpan(i)).ToString("X4", Invariant));
+    }
+
     private static string[] SplitValues(PlcDataType dataType, string valueText) =>
         PlcDataTypeHelper.IsArray(dataType)
             ? valueText.Split([',', ';', ' ', '\r', '\n', '\t'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             : new[] { valueText.Trim() };
 
-    public override async ValueTask WriteAsync(string address, PlcDataType dataType, string valueText, int elementOffset, CancellationToken cancellationToken)
+    public ValueTask WriteStringAsync(string address, string value, int capacity, int elementOffset, CancellationToken cancellationToken) =>
+        WriteValueAsync(address, PlcDataType.String, value, capacity, elementOffset, cancellationToken);
+
+    public override ValueTask WriteAsync(string address, PlcDataType dataType, string valueText, int elementOffset, CancellationToken cancellationToken)
+    {
+        if (dataType == PlcDataType.String) throw new ArgumentException("永宏字符串写入需要指定容量。");
+        return WriteValueAsync(address, dataType, valueText, null, elementOffset, cancellationToken);
+    }
+
+    private async ValueTask WriteValueAsync(string address, PlcDataType dataType, string valueText, int? capacity,
+        int elementOffset, CancellationToken cancellationToken)
     {
         var values = SplitValues(dataType, valueText);
-        var point = FatekAddress.Parse(address, dataType, values.Length, elementOffset);
+        int count = capacity ?? values.Length;
+        var point = FatekAddress.Parse(address, dataType, count, elementOffset, registers.RawNumbers);
         if (point.Area == "X")
             throw new FormatException("永宏 X 输入触点只读。");
 
         // Validate the complete value before sending the first chunk of a large write.
         var payload = new StringBuilder(values.Length * point.Width);
-        foreach (var value in values) payload.Append(Encode(value, dataType));
-        await WritePayloadAsync(point, elementOffset, values.Length, payload, cancellationToken).ConfigureAwait(false);
+        if (point.Registers is { } span)
+        {
+            byte[] data = registers.Encode(span, dataType, count, valueText);
+            if (span.Preserve)
+            {
+                var current = await ReadWordsAsync(point, span.Offset, span.Words, cancellationToken).ConfigureAwait(false);
+                data = AsciiRegisters.Merge(span, dataType, count, data, current);
+            }
+            AppendWords(payload, data);
+            elementOffset = span.Offset;
+            count = span.Words;
+        }
+        else foreach (var value in values) payload.Append(Encode(value, dataType));
+        await WritePayloadAsync(point, elementOffset, count, payload, cancellationToken).ConfigureAwait(false);
     }
 
     public int GetBatchWriteCount(IReadOnlyList<PlcBatchWriteRequest> requests, int start)
@@ -70,7 +124,7 @@ internal sealed partial class FatekClient : NativeTcpClient, IPlcBatchReadClient
         return new Exception?[count];
     }
 
-    private static (FatekAddress First, int Elements, StringBuilder Payload, int Count) PlanWrite(
+    private (FatekAddress First, int Elements, StringBuilder Payload, int Count) PlanWrite(
         IReadOnlyList<PlcBatchWriteRequest> requests, int start)
     {
         FatekAddress first = default;
@@ -82,20 +136,23 @@ internal sealed partial class FatekClient : NativeTcpClient, IPlcBatchReadClient
             if (item?.ValueText == null) break;
             try
             {
-                var point = FatekAddress.Parse(item.Address, item.DataType, item.ElementCount, item.ElementOffset);
-                if (point.Area == "X" || item.ElementCount > point.MaxElementsPerFrame - elements) break;
+                var point = FatekAddress.Parse(item.Address, item.DataType, item.ElementCount, item.ElementOffset, registers.RawNumbers);
+                int units = point.Registers?.Words ?? item.ElementCount;
+                if (point.Area == "X" || units > point.MaxElementsPerFrame - elements || point.Registers is { Preserve: true }) break;
                 // The double-register prefix selects a two-word stride. Normalize the offset once.
-                int position = point.Base + item.ElementOffset * point.Words;
+                int position = point.Base + (point.Registers?.Offset ?? item.ElementOffset * point.Words);
                 if (count == 0) first = point with { Base = position };
                 else if (point.Area != first.Area || point.Words != first.Words ||
                     position != first.Base + elements * first.Words) break;
                 var values = SplitValues(item.DataType, item.ValueText);
-                if (values.Length != item.ElementCount) break;
-                foreach (var value in values) payload.Append(Encode(value, item.DataType));
-                elements += values.Length;
+                if (item.DataType != PlcDataType.String && values.Length != item.ElementCount) break;
+                if (point.Registers is { } span)
+                    AppendWords(payload, registers.Encode(span, item.DataType, item.ElementCount, item.ValueText));
+                else foreach (var value in values) payload.Append(Encode(value, item.DataType));
+                elements += units;
                 count++;
             }
-            catch (Exception error) when (error is FormatException or OverflowException or NotSupportedException)
+            catch (Exception error) when (error is ArgumentException or FormatException or OverflowException or NotSupportedException)
             {
                 // Discard a partially encoded array and let the original single write report the error.
                 payload.Length = elements * first.Width;

@@ -25,6 +25,8 @@ namespace IPC.Runtime.Engine
 {
     public sealed partial class RuntimeEngine
     {
+        /// <summary>应用新的工程配置，尽可能复用兼容的设备运行状态。 Applies a new project and reuses compatible device state where possible.</summary>
+        /// <param name="config">要使用的工程配置。 Project configuration to use.</param>
         public void ApplyProject(ProjectConfig config)
         {
             // Keep generation publication and deferred release/dispatch work in
@@ -118,11 +120,18 @@ namespace IPC.Runtime.Engine
                 EnqueueTagValueChanged(changedSnapshots[i], runtimeGeneration);
         }
 
+        /// <summary>同步执行单点写入，写入确认与回读结果分别报告。 Writes one tag synchronously and reports acknowledgment separately from readback.</summary>
+        /// <param name="request">目标标签及相关请求参数。 Target tag and request settings.</param>
         public WriteTagResponse WriteTag(WriteTagRequest request) => WriteTagAsync(request).GetAwaiter().GetResult();
 
+        /// <summary>异步写入单个标签，返回执行状态和回读结果。 Writes one tag asynchronously and returns its execution and readback status.</summary>
+        /// <param name="request">目标标签及相关请求参数。 Target tag and request settings.</param>
         public Task<WriteTagResponse> WriteTagAsync(WriteTagRequest request) =>
             WriteTagAsync(request, CancellationToken.None);
 
+        /// <summary>异步写入一个标签，取消后仍需检查已发出命令的执行状态。 Writes one tag asynchronously. After cancellation check the status of any command already sent.</summary>
+        /// <param name="request">目标标签及相关请求参数。 Target tag and request settings.</param>
+        /// <param name="cancellationToken">用于请求取消的令牌。 Token used to request cancellation.</param>
         public async Task<WriteTagResponse> WriteTagAsync(WriteTagRequest request, CancellationToken cancellationToken)
         {
             if (request == null) throw new ArgumentNullException(nameof(request));

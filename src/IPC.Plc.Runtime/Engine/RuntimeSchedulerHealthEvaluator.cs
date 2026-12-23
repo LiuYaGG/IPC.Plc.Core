@@ -21,30 +21,43 @@ using IPC.Runtime.Values;
 
 namespace IPC.Runtime.Engine
 {
+    /// <summary>调度器的健康等级及原因。 Scheduler health classification and explanation.</summary>
     public sealed class RuntimeSchedulerHealth
     {
+        /// <summary>创建健康状态为 Healthy 且无提示消息的结果。 Creates a Healthy result with an empty message.</summary>
         public RuntimeSchedulerHealth()
         {
             Status = RuntimeSchedulerHealthEvaluator.Healthy;
             Message = string.Empty;
         }
 
+        /// <summary>指定健康状态和原因，状态为空时使用 Healthy。 Sets the status and reason, defaulting a blank status to Healthy.</summary>
+        /// <param name="status">要评估或记录的调度器状态。 Scheduler status to evaluate or record.</param>
+        /// <param name="message">状态或故障的说明。 Status or failure message.</param>
         public RuntimeSchedulerHealth(string status, string message)
         {
             Status = string.IsNullOrWhiteSpace(status) ? RuntimeSchedulerHealthEvaluator.Healthy : status;
             Message = message ?? string.Empty;
         }
 
+        /// <summary>调度器健康等级。 Scheduler health level.</summary>
         public string Status { get; set; }
+        /// <summary>健康等级的判定依据。 Reason for the health classification.</summary>
         public string Message { get; set; }
     }
 
+    /// <summary>按队列压力、可用线程和超时记录评估调度器。 Evaluates scheduler health from queue pressure, available workers and timeouts.</summary>
     public static class RuntimeSchedulerHealthEvaluator
     {
+        /// <summary>调度器可正常接受轮询任务。 The scheduler can accept polling work normally.</summary>
         public const string Healthy = "Healthy";
+        /// <summary>调度器出现资源压力或近期超时。 The scheduler is under pressure or has recent timeouts.</summary>
         public const string Degraded = "Degraded";
+        /// <summary>无法获取状态，或队列已满且无空闲线程。 Status is unavailable or the queue is full with no available workers.</summary>
         public const string Unhealthy = "Unhealthy";
 
+        /// <summary>根据调度快照返回健康等级和判定原因。 Returns the health level and its reasons for a scheduler snapshot.</summary>
+        /// <param name="status">要评估或记录的调度器状态。 Scheduler status to evaluate or record.</param>
         public static RuntimeSchedulerHealth Evaluate(RuntimeSchedulerStatus status)
         {
             if (status == null)

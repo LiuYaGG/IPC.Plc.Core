@@ -10,7 +10,7 @@ namespace IPC.Runtime.Engine;
 /// FIFO with a bounded in-memory portion. Bursts spill to a temporary file instead of
 /// dropping transitions or blocking a device actor on a subscriber that may write to it.
 /// The owner must serialize access and call Clear on shutdown. This is not a crash journal.
-/// </summary>
+/// 按先进先出顺序处理通知，超过内存容量后溢写到临时文件。调用方负责串行访问并在关闭时清理。</summary>
 internal sealed class OverflowQueue<T>
 {
     private readonly Queue<T> _memory = new();

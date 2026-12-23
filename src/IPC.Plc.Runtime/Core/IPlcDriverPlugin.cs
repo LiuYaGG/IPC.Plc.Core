@@ -27,10 +27,16 @@ namespace IPC.Plc.Communication.Core
     
     
     
+    /// <summary>向宿主提供驱动标识和客户端工厂的插件入口。 Plugin entry point that supplies a driver identity and client factory to the host.</summary>
     public interface IPlcDriverPlugin
     {
+        /// <summary>设备配置引用此驱动的稳定标识。 Stable driver identifier referenced by device configurations.</summary>
         string DriverId { get; }
+        /// <summary>供用户选择驱动时显示的名称。 Driver name displayed during selection.</summary>
         string DisplayName { get; }
+        /// <summary>根据连接参数创建客户端，由调用方负责释放。 Creates a client for the supplied connection settings. The caller owns its lifetime.</summary>
+        /// <param name="options">与目标设备对应的连接配置。 Connection settings for the target device.</param>
+        /// <returns>由此驱动创建的客户端实例。 Client instance created by the driver.</returns>
         IPlcClient CreateClient(PlcConnectionOptions options);
     }
 }

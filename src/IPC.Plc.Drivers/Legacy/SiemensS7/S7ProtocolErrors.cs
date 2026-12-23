@@ -3,8 +3,12 @@ using IPC.Plc.Communication.Core;
 
 namespace IPC.Plc.Communication.SiemensS7
 {
+    /// <summary>将 S7 应答头和单项返回码转换为协议异常或说明。 Converts S7 acknowledgment and item status codes into exceptions or descriptions.</summary>
     public static class S7ProtocolErrors
     {
+        /// <summary>根据 S7 应答头的错误类别和代码创建协议异常。 Creates a protocol exception from the S7 acknowledgment error class and code.</summary>
+        /// <param name="errorClass">S7 应答头中的错误类别。 Error class from the S7 acknowledgment header.</param>
+        /// <param name="errorCode">S7 应答头中的错误码。 Error code from the S7 acknowledgment header.</param>
         public static PlcProtocolException Ack(byte errorClass, byte errorCode)
         {
             PlcReadFailureScope scope;
@@ -29,6 +33,9 @@ namespace IPC.Plc.Communication.SiemensS7
                 $"S7-{errorClass:X2}{errorCode:X2}");
         }
 
+        /// <summary>根据单项返回码和操作名称创建 S7 协议异常。 Creates an S7 protocol exception for a failed item and operation.</summary>
+        /// <param name="returnCode">应答中单个数据项的返回码。 Status code of an individual response item.</param>
+        /// <param name="operation">发生错误的操作名称。 Name of the failed operation.</param>
         public static PlcProtocolException Item(byte returnCode, string operation)
         {
             PlcReadFailureScope scope = returnCode == 0x01
@@ -40,6 +47,8 @@ namespace IPC.Plc.Communication.SiemensS7
                 $"S7-ITEM-{returnCode:X2}");
         }
 
+        /// <summary>返回 S7 单项返回码的错误说明，未知代码显示为十六进制。 Describes an S7 item error, using hexadecimal for unknown codes.</summary>
+        /// <param name="returnCode">应答中单个数据项的返回码。 Status code of an individual response item.</param>
         public static string Describe(byte returnCode)
         {
             switch (returnCode)

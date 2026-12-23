@@ -36,6 +36,7 @@ namespace IPC.Plc.Communication.ModbusRtu
     
     
     
+    /// <summary>通过 Modbus RTU 读写设备数据。 Reads and writes device data over Modbus RTU.</summary>
     public class ModbusRtuClient : IHaGuardedWriteClient, IPlcClient, IPlcBatchReadClient, IAsyncPlcBatchWriteClient
     {
         private const int MaxReadCoils = NModbusMasterAdapter.MaxReadBits;
@@ -49,11 +50,16 @@ namespace IPC.Plc.Communication.ModbusRtu
         private SharedModbusSerialChannelLease _channelLease;
         private NModbusMasterAdapter _adapter;
 
+        /// <summary>使用指定的连接参数初始化 Modbus RTU 客户端。 Initializes the Modbus RTU client with the supplied connection settings.</summary>
+        /// <param name="options">设备连接参数。 Device connection settings.</param>
         public ModbusRtuClient(PlcConnectionOptions options)
             : this(options, PlcProtocol.ModbusRtu)
         {
         }
 
+        /// <summary>为所选 Modbus 串行协议初始化客户端。 Initializes the client for the selected Modbus serial protocol.</summary>
+        /// <param name="options">设备连接参数。 Device connection settings.</param>
+        /// <param name="protocol">驱动对应的通信协议。 Communication protocol handled by this driver.</param>
         protected ModbusRtuClient(PlcConnectionOptions options, PlcProtocol protocol)
         {
             if (options == null)
@@ -65,16 +71,19 @@ namespace IPC.Plc.Communication.ModbusRtu
             _driverOptions = ModbusDriverOptions.Parse(options.DriverOptionsJson);
         }
 
+        /// <summary>获取客户端记录的当前连接状态。 Gets the connection state currently reported by the client.</summary>
         public bool IsConnected
         {
             get { return _channelLease != null && _channelLease.IsOpen && _adapter != null; }
         }
 
+        /// <summary>获取通信使用的协议标识。 Gets the protocol identifier used for communication.</summary>
         public PlcProtocol Protocol
         {
             get { return _protocol; }
         }
 
+        /// <summary>按当前配置开启通信。 Opens communication using the current settings.</summary>
         public void Connect()
         {
             Disconnect();
@@ -92,6 +101,7 @@ namespace IPC.Plc.Communication.ModbusRtu
             }
         }
 
+        /// <summary>断开当前连接并释放会话资源。 Closes the current connection and releases session resources.</summary>
         public void Disconnect()
         {
             if (_adapter != null)
@@ -108,6 +118,12 @@ namespace IPC.Plc.Communication.ModbusRtu
             }
         }
 
+        /// <summary>按指定数据类型和元素范围读取标签。 Reads a tag using the requested type and element range.</summary>
+        /// <param name="addressText">标签地址，采用目标协议的地址格式。 Tag address in the target protocol's format.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="elementCount">元素数量，字符串使用配置的容量。 Element count, or configured capacity for a string.</param>
+        /// <param name="elementOffset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
+        /// <returns>包含解码值和类型信息的读取结果。 Read result with the decoded value and type information.</returns>
         public PlcReadResult Read(string addressText, PlcDataType dataType, int elementCount, int elementOffset)
         {
             EnsureConnected();
@@ -115,6 +131,7 @@ namespace IPC.Plc.Communication.ModbusRtu
                 elementCount = 1;
 
             ModbusAddress address = ModbusAddress.Parse(addressText, dataType);
+            address.ValidateRange(dataType, elementCount, elementOffset);
             if (address.IsBitArea)
             {
                 if (!ModbusDataCodec.IsBitType(dataType))
@@ -138,14 +155,17 @@ namespace IPC.Plc.Communication.ModbusRtu
             }
 
             bool usesCount = PlcDataTypeHelper.IsArray(dataType) || dataType == PlcDataType.String;
-            int registerOffset = PlcDataTypeHelper.IsArray(dataType) ? ModbusDataCodec.GetRegisterOffset(dataType, elementOffset) : 0;
+            int registerOffset = ModbusDataCodec.GetRegisterOffset(dataType, elementOffset);
             ModbusAddress registerStart = address.OffsetRegisters(registerOffset);
-            int registers = ModbusDataCodec.GetRegisterCount(dataType, usesCount ? elementCount : 1);
+            int registers = ModbusDataCodec.GetRegisterCount(dataType, usesCount ? elementCount : 1, elementOffset);
             byte[] data = ReadRegisters(registerStart.Area, registerStart.Address, registers);
-            object value = ModbusDataCodec.DecodeRegisters(dataType, data, usesCount ? elementCount : 1, _driverOptions.ResolveDataFormat(_options.WordOrder));
+            object value = ModbusDataCodec.DecodeRegisters(dataType, data, usesCount ? elementCount : 1, _driverOptions.ResolveDataFormat(_options.WordOrder), elementOffset, _driverOptions.StringEncoding);
             return new PlcReadResult(GetTypeCode(registerStart.Area), GetTypeName(registerStart.Area), value);
         }
 
+        /// <summary>批量读取标签，按请求顺序返回每项的值或错误。 Reads multiple tags and returns a value or error for each request in order.</summary>
+        /// <param name="requests">按期望顺序排列的读取请求。 Read requests in the desired order.</param>
+        /// <returns>与请求逐项对应的读取结果。 One read result per request in the original order.</returns>
         public IList<PlcBatchReadResult> ReadMany(IList<PlcBatchReadRequest> requests)
         {
             EnsureConnected();
@@ -158,13 +178,22 @@ namespace IPC.Plc.Communication.ModbusRtu
                 MaxReadBits = MaxReadCoils,
                 MaxReadRegisters = MaxReadRegisters,
                 MaxGapPoints = _driverOptions.MaxBatchGapPoints,
+                StringEncoding = _driverOptions.StringEncoding,
                 DataFormat = _driverOptions.ResolveDataFormat(_options.WordOrder)
             });
         }
 
+        /// <summary>从指定索引开始计算可按原顺序合并到同一批次的写请求数。 Counts consecutive write requests that can share a batch starting at the given index.</summary>
+        /// <param name="requests">按写入顺序排列的请求列表。 Requests in the intended write order.</param>
+        /// <param name="start">本次批次中首个请求的索引，从 0 开始。 Zero-based index of the first request in this batch.</param>
+        /// <returns>可作为一批处理的连续请求数量。 Number of consecutive requests that can be processed together.</returns>
         public int GetBatchWriteCount(IReadOnlyList<PlcBatchWriteRequest> requests, int start)
             => ModbusBatchWrite.GetCount(requests, start, _driverOptions, _options.WordOrder);
 
+        /// <summary>异步执行一批写请求，按原顺序报告每项错误。 Executes a batch of writes asynchronously and reports errors in request order.</summary>
+        /// <param name="requests">按写入顺序排列的请求列表。 Requests in the intended write order.</param>
+        /// <param name="cancellationToken">用于请求取消操作的令牌。 Token used to request cancellation.</param>
+        /// <returns>与请求顺序一致的异常列表，成功项为 null。 Exceptions in request order, with null for each successful item.</returns>
         public async ValueTask<IReadOnlyList<Exception?>> WriteManyAsync(
             IReadOnlyList<PlcBatchWriteRequest> requests, CancellationToken cancellationToken)
         {
@@ -173,22 +202,32 @@ namespace IPC.Plc.Communication.ModbusRtu
             return await batch.SendAsync(GetAdapter(), cancellationToken).ConfigureAwait(false);
         }
 
+        /// <summary>按指定类型解析文本并写入目标地址。 Parses the text as the requested type and writes it to the target address.</summary>
+        /// <param name="addressText">标签地址，采用目标协议的地址格式。 Tag address in the target protocol's format.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="valueText">待写入值的文本表示。 Text representation of the value to write.</param>
+        /// <param name="elementCount">元素数量，字符串使用配置的容量。 Element count, or configured capacity for a string.</param>
+        /// <param name="elementOffset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
         public void Write(string addressText, PlcDataType dataType, string valueText, int elementCount, int elementOffset)
         {
             if (dataType != PlcDataType.String) { Write(addressText, dataType, valueText, elementOffset); return; }
             if (elementOffset != 0) throw new ArgumentException("Modbus 字符串不支持元素偏移，请调整起始地址。", nameof(elementOffset));
-            byte[] data = PlcStringCodec.EncodeFixed(valueText, elementCount, System.Text.Encoding.ASCII, 2);
             ModbusAddress address = ModbusAddress.Parse(addressText, dataType);
             if (address.IsReadOnly || address.IsBitArea || address.HasBitIndex)
                 throw new NotSupportedException("Modbus 字符串只能写入完整的保持寄存器。");
-            if (address.Address < 0 || (long)address.Address + data.Length / 2 > 65536)
-                throw new ArgumentOutOfRangeException(nameof(elementCount), "字符串超出 Modbus 地址范围。");
+            address.ValidateRange(dataType, elementCount, elementOffset);
+            byte[] data = PlcStringEncoding.EncodeRegisterString(valueText, elementCount, _driverOptions.StringEncoding);
             EnsureConnected();
             if ((elementCount & 1) != 0)
                 PlcStringCodec.PreserveRegisterTail(data, elementCount, ReadRegisters(address.Area, address.Address + data.Length / 2 - 1, 1));
             WriteRegisters(address.Address, data);
         }
 
+        /// <summary>写入非字符串值。字符串需使用带容量的重载。 Writes a non-string value. Use the overload with a capacity for strings.</summary>
+        /// <param name="addressText">标签地址，采用目标协议的地址格式。 Tag address in the target protocol's format.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="valueText">待写入值的文本表示。 Text representation of the value to write.</param>
+        /// <param name="elementOffset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
         public void Write(string addressText, PlcDataType dataType, string valueText, int elementOffset)
         {
             if (dataType == PlcDataType.String) throw new ArgumentException("字符串写入必须提供标签配置的长度。");
@@ -203,6 +242,7 @@ namespace IPC.Plc.Communication.ModbusRtu
                 if (!ModbusDataCodec.IsBitType(dataType))
                     throw new NotSupportedException("线圈只能按 BOOL、Coil 或 Coil[] 类型写入。");
                 bool[] values = ModbusDataCodec.EncodeBits(dataType, valueText);
+                address.ValidateRange(dataType, values.Length, elementOffset);
                 ModbusAddress start = address.OffsetBits(PlcDataTypeHelper.IsArray(dataType) ? elementOffset : 0);
                 WriteBits(start.Address, values);
                 return;
@@ -214,6 +254,7 @@ namespace IPC.Plc.Communication.ModbusRtu
             if (IsRegisterBitAccess(address, dataType))
             {
                 bool[] values = ModbusDataCodec.EncodeBits(dataType, valueText);
+                address.ValidateRange(dataType, values.Length, elementOffset);
                 ModbusAddress start = address.OffsetBits(PlcDataTypeHelper.IsArray(dataType) ? elementOffset : 0);
                 int registerCount = (start.BitIndex + values.Length + 15) / 16;
                 byte[] current = ReadRegisters(start.Area, start.Address, registerCount);
@@ -222,12 +263,21 @@ namespace IPC.Plc.Communication.ModbusRtu
                 return;
             }
 
-            int registerOffset = PlcDataTypeHelper.IsArray(dataType) ? ModbusDataCodec.GetRegisterOffset(dataType, elementOffset) : 0;
+            int registerOffset = ModbusDataCodec.GetRegisterOffset(dataType, elementOffset);
             ModbusAddress registerStart = address.OffsetRegisters(registerOffset);
             byte[] data = ModbusDataCodec.EncodeRegisters(dataType, valueText, _driverOptions.ResolveDataFormat(_options.WordOrder));
+            int count = PlcDataTypeHelper.IsArray(dataType) ? data.Length / PlcDataTypeHelper.GetElementSize(dataType) : 1;
+            address.ValidateRange(dataType, count, elementOffset);
+            if (PlcWordBytes.IsByteType(dataType) && PlcWordBytes.NeedsMerge(data.Length, elementOffset))
+            {
+                int words = PlcWordBytes.WordCount(data.Length, elementOffset);
+                byte[] current = ReadRegisters(registerStart.Area, registerStart.Address, words);
+                data = PlcWordBytes.Merge(current, data, elementOffset);
+            }
             WriteRegisters(registerStart.Address, data);
         }
 
+        /// <summary>关闭连接并释放客户端占用的资源。 Closes the connection and releases resources held by the client.</summary>
         public void Dispose()
         {
             Disconnect();

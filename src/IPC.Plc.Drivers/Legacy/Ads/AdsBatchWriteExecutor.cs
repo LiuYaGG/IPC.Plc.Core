@@ -16,7 +16,7 @@ internal static class AdsBatchWriteExecutor
         {
             var item = requests[start + count];
             if (item == null || item.ElementCount != 1 || item.ElementOffset < 0 ||
-                item.DataType is PlcDataType.Byte or PlcDataType.String || PlcDataTypeHelper.IsArray(item.DataType)) break;
+                item.DataType == PlcDataType.String || PlcDataTypeHelper.IsArray(item.DataType)) break;
             try
             {
                 if (!paths.Add(AdsAddress.WithElementOffset(item.Address, item.ElementOffset))) break;

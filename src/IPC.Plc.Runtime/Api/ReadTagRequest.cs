@@ -26,6 +26,7 @@ namespace IPC.Runtime.Api
     
     
     
+    /// <summary>指定要从缓存读取的标签路径。 Specifies the tag path to read from the cache.</summary>
     public sealed class ReadTagRequest : TagPathDto
     {
     }

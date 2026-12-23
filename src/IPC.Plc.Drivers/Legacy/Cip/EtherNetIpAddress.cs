@@ -4,12 +4,11 @@ using System.Globalization;
 
 namespace IPC.Plc.Communication.Cip
 {
-    /// <summary>
-    /// EtherNet/IP 通用对象地址。标准形式为 @Class/Instance/Attribute[/Member]；
-    /// Assembly:Instance[:Member] 是 Assembly Object（Class 0x04、Attribute 3）的便捷写法。
-    /// </summary>
+    /// <summary>支持 EtherNet/IP 标准对象路径 @Class/Instance/Attribute[/Member]，以及指向类 0x04、属性 3 的简写 Assembly:Instance[:Member]。 Supports standard EtherNet/IP paths @Class/Instance/Attribute[/Member] and the Assembly:Instance[:Member] shorthand for class 0x04, attribute 3.</summary>
     public static class EtherNetIpAddress
     {
+        /// <summary>将显式路径或 Assembly 简写转换为十进制 CIP 对象地址。 Converts an explicit path or Assembly shorthand to a decimal CIP object address.</summary>
+        /// <param name="address">标签地址，采用目标协议的地址格式。 Tag address in the target protocol's format.</param>
         public static string Normalize(string address)
         {
             string normalized = (address ?? string.Empty).Trim();

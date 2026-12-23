@@ -22,6 +22,8 @@ namespace IPC.Plc.Drivers.Mqtt.Sparkplug;
 
 public static partial class SparkplugPayloadEncoder
 {
+    /// <summary>将消息体及其指标序列化为 Sparkplug B 的 Protobuf 字节。 Serializes a payload and its metrics into Sparkplug B Protobuf bytes.</summary>
+    /// <param name="payload">要序列化的 Sparkplug B 消息体。 Sparkplug B payload to serialize.</param>
     public static byte[] Encode(SparkplugPayload payload)
     {
         payload ??= new SparkplugPayload();

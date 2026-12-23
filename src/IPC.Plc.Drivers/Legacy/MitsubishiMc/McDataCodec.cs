@@ -38,10 +38,24 @@ namespace IPC.Plc.Communication.MitsubishiMc
     {
         public const int DefaultStringBytes = 82;
 
+        public static int DefaultWriteCapacity(PlcDataType dataType) => dataType switch
+        {
+            PlcDataType.String => DefaultStringBytes,
+            PlcDataType.ByteArray => int.MaxValue, // The overload without an explicit count uses the supplied bytes.
+            _ => 1
+        };
+
         public static int GetElementCount(PlcDataType dataType, string writeText, int readCount)
         {
+            if (PlcWordBytes.IsByteType(dataType))
+            {
+                int length = SplitValues(writeText).Length;
+                if (length == 0 || length > readCount || dataType == PlcDataType.Byte && readCount != 1)
+                    throw new ArgumentOutOfRangeException(nameof(readCount), "三菱字节写入数量超出范围。");
+                return length;
+            }
             if (dataType == PlcDataType.String)
-                return Math.Max(1, readCount);
+                return readCount > 0 ? readCount : throw new ArgumentOutOfRangeException(nameof(readCount));
             if (!PlcDataTypeHelper.IsArray(dataType))
                 return 1;
             if (!string.IsNullOrWhiteSpace(writeText))
@@ -49,10 +63,14 @@ namespace IPC.Plc.Communication.MitsubishiMc
             return readCount;
         }
 
-        public static int GetWordCount(PlcDataType dataType, int elementCount)
+        public static int GetWordCount(PlcDataType dataType, int elementCount, int elementOffset = 0)
         {
+            if (dataType == PlcDataType.Byte && elementCount != 1)
+                throw new ArgumentOutOfRangeException(nameof(elementCount), "Byte 仅支持一个元素。");
+            if (PlcWordBytes.IsByteType(dataType))
+                return PlcWordBytes.WordCount(elementCount, elementOffset);
             if (dataType == PlcDataType.String)
-                return (GetStringByteCount(elementCount) + 1) / 2;
+                return PlcWordBytes.WordCount(elementCount, 0);
             return checked((int)(((long)PlcDataTypeHelper.GetElementSize(dataType) * elementCount + 1) / 2));
         }
 
@@ -66,13 +84,17 @@ namespace IPC.Plc.Communication.MitsubishiMc
                     throw new ArgumentException("三菱非数组、非位标签不支持元素偏移，请直接指定起始地址。", nameof(elementOffset));
                 return 0;
             }
+            if (dataType == PlcDataType.ByteArray)
+                return elementOffset / 2;
             if (dataType == PlcDataType.BoolArray)
                 return elementOffset;
             return GetWordCount(GetScalarType(dataType), elementOffset);
         }
 
-        public static object Decode(PlcDataType dataType, byte[] data, int count)
+        public static object Decode(PlcDataType dataType, byte[] data, int count, int elementOffset, Encoding stringEncoding)
         {
+            if (PlcWordBytes.IsByteType(dataType))
+                return PlcWordBytes.Decode(dataType, data, count, elementOffset);
             switch (dataType)
             {
                 case PlcDataType.Bool:
@@ -105,7 +127,7 @@ namespace IPC.Plc.Communication.MitsubishiMc
                     Require(data, 8);
                     return BitConverter.ToDouble(data, 0);
                 case PlcDataType.String:
-                    return DecodeString(data, count);
+                    return PlcStringEncoding.DecodeRegisterString(data, count, stringEncoding);
                 case PlcDataType.BoolArray:
                     return DecodeBoolArray(data, count);
                 case PlcDataType.Int16Array:
@@ -129,13 +151,10 @@ namespace IPC.Plc.Communication.MitsubishiMc
             }
         }
 
-        public static byte[] Encode(PlcDataType dataType, string text)
+        public static byte[] Encode(PlcDataType dataType, string text, int elementCount, Encoding stringEncoding)
         {
-            return Encode(dataType, text, dataType == PlcDataType.String ? DefaultStringBytes : 1);
-        }
-
-        public static byte[] Encode(PlcDataType dataType, string text, int elementCount)
-        {
+            if (PlcWordBytes.IsByteType(dataType))
+                return PlcWordBytes.Encode(dataType, SplitValues(text));
             switch (dataType)
             {
                 case PlcDataType.Bool:
@@ -159,7 +178,7 @@ namespace IPC.Plc.Communication.MitsubishiMc
                 case PlcDataType.Double:
                     return BitConverter.GetBytes(double.Parse(text, CultureInfo.InvariantCulture));
                 case PlcDataType.String:
-                    return EncodeString(text, elementCount);
+                    return PlcStringEncoding.EncodeRegisterString(text, elementCount, stringEncoding);
                 case PlcDataType.BoolArray:
                     return EncodeBoolArray(SplitValues(text));
                 case PlcDataType.Int16Array:
@@ -227,6 +246,8 @@ namespace IPC.Plc.Communication.MitsubishiMc
         {
             switch (dataType)
             {
+                case PlcDataType.ByteArray:
+                    return PlcDataType.Byte;
                 case PlcDataType.Int16Array:
                     return PlcDataType.Int16;
                 case PlcDataType.UInt16Array:
@@ -265,33 +286,19 @@ namespace IPC.Plc.Communication.MitsubishiMc
             return values;
         }
 
-        private static byte[] EncodeString(string text, int maxBytes)
-        {
-            if (text == null)
-                text = string.Empty;
+        public static bool NeedsMerge(PlcDataType type, int count, int offset)
+            => (PlcWordBytes.IsByteType(type) || type == PlcDataType.String) && PlcWordBytes.NeedsMerge(count, offset);
 
-            int byteCount = GetStringByteCount(maxBytes);
-            int alignedByteCount = (byteCount + 1) / 2 * 2;
-            byte[] result = new byte[alignedByteCount];
-            byte[] bytes = Encoding.ASCII.GetBytes(text);
-            int length = Math.Min(bytes.Length, byteCount);
-            Buffer.BlockCopy(bytes, 0, result, 0, length);
-            return result;
-        }
-
-        private static string DecodeString(byte[] data, int maxBytes)
+        public static byte[] Merge(PlcDataType type, byte[] current, byte[] data, int offset)
         {
-            int limit = GetStringByteCount(maxBytes);
-            Require(data, limit);
-            int length = 0;
-            while (length < limit && data[length] != 0)
-                length++;
-            return Encoding.ASCII.GetString(data, 0, length);
-        }
+            if (type != PlcDataType.String)
+                return PlcWordBytes.Merge(current, data, offset);
 
-        private static int GetStringByteCount(int requestedLength)
-        {
-            return requestedLength > 0 ? requestedLength : DefaultStringBytes;
+            // An odd string capacity is padded for transmission. The final high byte belongs to the next value.
+            if (current.Length != data.Length)
+                throw McProtocolErrors.Frame("MC response word count does not match the request.");
+            data[data.Length - 1] = current[current.Length - 1];
+            return data;
         }
 
         private static byte[] EncodeBoolArray(string[] values)

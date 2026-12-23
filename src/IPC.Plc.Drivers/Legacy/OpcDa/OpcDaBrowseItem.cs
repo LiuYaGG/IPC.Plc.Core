@@ -28,11 +28,16 @@ namespace IPC.Plc.Communication.OpcDa
     
     
     
+    /// <summary>OPC DA 地址空间中的分支或叶节点。 Represents a branch or leaf in the OPC DA address space.</summary>
     public sealed class OpcDaBrowseItem
     {
+        /// <summary>获取浏览节点的显示名称。 Gets the display name of the browser node.</summary>
         public string Name { get; set; }
+        /// <summary>获取服务器使用的 OPC DA 数据项标识。 Gets the OPC DA item identifier used by the server.</summary>
         public string ItemId { get; set; }
+        /// <summary>指示此节点是否为叶节点。 Indicates whether this is a leaf node.</summary>
         public bool IsLeaf { get; set; }
+        /// <summary>获取此节点在浏览树中的层级，从 0 开始。 Gets the zero-based depth of this node in the browser tree.</summary>
         public int Level { get; set; }
     }
 }

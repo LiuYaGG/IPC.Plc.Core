@@ -7,10 +7,16 @@ using IPC.Plc.Communication.Core;
 
 namespace IPC.Plc.Drivers.Native.Robots;
 
+/// <summary>Universal Robots RTDE v2 协议驱动，提供客户端工厂和标签校验。 Driver for Universal Robots RTDE v2 with client creation and tag validation.</summary>
 public sealed class UrRtdeDriver() : RobotDriver("native.ur-rtde", "Universal Robots RTDE v2", 30004, NetworkTransport.Tcp, true, snapshots: true)
 {
     internal const string Defaults = "timestamp,robot_mode,actual_q,actual_TCP_pose,actual_TCP_speed,joint_temperatures,actual_digital_input_bits,actual_digital_output_bits,speed_scaling";
+    /// <summary>按连接配置创建客户端，使用前需建立连接。 Creates a client from the connection settings. Connect it before use.</summary>
+    /// <param name="o">设备连接参数。 Device connection settings.</param>
+    /// <returns>使用指定配置的新客户端。 A new client configured with the supplied settings.</returns>
     public override IPlcClient CreateClient(PlcConnectionOptions o) => new RtdeSession(o, this);
+    /// <summary>返回连接参数定义，包括默认值和取值限制。 Returns connection parameter definitions, including defaults and constraints.</summary>
+    /// <returns>可用于生成连接配置表单的参数列表。 Parameter list for building a connection settings form.</returns>
     public override IList<PlcConnectionParameterDefinition> GetConnectionParameters()
     {
         var list = base.GetConnectionParameters();
@@ -19,6 +25,8 @@ public sealed class UrRtdeDriver() : RobotDriver("native.ur-rtde", "Universal Ro
         list.Add(new() { Key = "driverOptions.rtdeHz", Label = "输出频率", Unit = "Hz", ParameterType = "number", Min = 1, Max = 125, DefaultValue = "10" });
         return list;
     }
+    /// <summary>按标签类型返回可用的地址示例。 Returns available sample addresses keyed by tag type.</summary>
+    /// <returns>已提供示例的数据类型到地址的映射。 Address map for data types with available examples.</returns>
     public override IReadOnlyDictionary<PlcDataType, string> GetTagAddressExamples() => new Dictionary<PlcDataType, string>
     {
         [PlcDataType.Double] = "timestamp",

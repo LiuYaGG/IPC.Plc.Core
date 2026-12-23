@@ -20,8 +20,13 @@ using IPC.Plc.Communication.Core;
 
 namespace IPC.Plc.Communication.Infrastructure
 {
+    /// <summary>通过已注册的协议驱动创建客户端。 Creates clients through registered protocol drivers.</summary>
     public static class PlcClientFactory
     {
+        /// <summary>选择匹配连接参数的驱动并创建客户端。 Selects a driver matching the connection settings and creates a client.</summary>
+        /// <param name="options">目标设备的连接和驱动配置。 Connection and driver settings for the target device.</param>
+        /// <returns>由调用方连接并释放的新客户端。 A new client that the caller must connect and dispose.</returns>
+        /// <exception cref="NotSupportedException">没有已注册的驱动支持指定的配置。 No registered driver supports the specified settings.</exception>
         public static IPlcClient Create(PlcConnectionOptions options)
         {
             if (options == null)

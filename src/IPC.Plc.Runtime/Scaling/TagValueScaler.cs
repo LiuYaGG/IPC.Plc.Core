@@ -32,8 +32,12 @@ namespace IPC.Runtime.Scaling
     
     
     
+    /// <summary>在原始值与工程值之间转换标量和数组。 Converts scalars and arrays between raw and engineering units.</summary>
     public static class TagValueScaler
     {
+        /// <summary>将原始值乘以系数再加偏移，按需限幅并舍入，数组逐项处理。 Multiplies by the factor, adds the offset, optionally clamps and rounds each value.</summary>
+        /// <param name="rawValue">原始采样值或数组。 Raw sample or array.</param>
+        /// <param name="scaling">换算配置，空引用表示不换算。 Scaling options, or null to disable conversion.</param>
         public static object? Scale(object? rawValue, ScalingConfig? scaling)
         {
             if (rawValue == null || scaling == null || !scaling.Enabled)
@@ -55,6 +59,9 @@ namespace IPC.Runtime.Scaling
             return ScaleNumber(number, scaling);
         }
 
+        /// <summary>从工程值减去偏移再除以系数，系数为零时抛出异常。 Subtracts the offset and divides by the factor. A zero factor raises an exception.</summary>
+        /// <param name="engineeringValue">工程值或工程值数组。 Engineering value or array.</param>
+        /// <param name="scaling">换算配置，空引用表示不换算。 Scaling options, or null to disable conversion.</param>
         public static object? Unscale(object? engineeringValue, ScalingConfig? scaling)
         {
             if (engineeringValue == null || scaling == null || !scaling.Enabled)
@@ -76,6 +83,9 @@ namespace IPC.Runtime.Scaling
             return UnscaleNumber(number, scaling);
         }
 
+        /// <summary>按缩放精度格式化数值，用逗号分隔数组元素。 Formats values at the configured precision and separates array elements with commas.</summary>
+        /// <param name="value">要处理的值。 Value to process.</param>
+        /// <param name="scaling">换算配置，空引用表示不换算。 Scaling options, or null to disable conversion.</param>
         public static string Format(object? value, ScalingConfig? scaling)
         {
             if (value == null)

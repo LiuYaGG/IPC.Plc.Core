@@ -12,6 +12,8 @@ public sealed partial class RuntimeEngine
     private int _operations;
     private TaskCompletionSource? _idle;
 
+    /// <summary>使用指定工程配置启动采集。 Starts polling with the supplied project configuration.</summary>
+    /// <param name="config">要使用的工程配置。 Project configuration to use.</param>
     public void Start(ProjectConfig config)
     {
         ArgumentNullException.ThrowIfNull(config);
@@ -27,13 +29,16 @@ public sealed partial class RuntimeEngine
         finally { _lifecycle.Release(); }
     }
 
+    /// <summary>停止采集并等待正在执行的工作结束。 Stops polling and waits for outstanding work to finish.</summary>
     public void Stop() => StopAsync().GetAwaiter().GetResult();
 
-    /// <summary>Stop admitting work and wait for outstanding I/O, writes and driver cleanup.</summary>
+    /// <summary>停止接收新任务，异步等待在途读写结束和驱动清理完成。 Stops accepting work and asynchronously waits for pending I/O, writes and driver cleanup.</summary>
     public Task StopAsync() => ShutdownAsync(dispose: false);
 
+    /// <summary>停止采集并同步释放引擎资源。 Stops acquisition and synchronously releases engine resources.</summary>
     public void Dispose() => ShutdownAsync(dispose: true).GetAwaiter().GetResult();
 
+    /// <summary>停止采集并异步释放引擎资源。 Stops acquisition and asynchronously releases engine resources.</summary>
     public ValueTask DisposeAsync() => new(ShutdownAsync(dispose: true));
 
     private async Task ShutdownAsync(bool dispose)

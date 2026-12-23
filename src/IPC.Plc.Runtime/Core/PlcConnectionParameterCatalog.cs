@@ -2,8 +2,11 @@ using System.Collections.Generic;
 
 namespace IPC.Plc.Communication.Core
 {
+    /// <summary>提供各协议配置界面所需的连接参数定义。 Supplies connection field definitions for protocol configuration editors.</summary>
     public static class PlcConnectionParameterCatalog
     {
+        /// <summary>获取指定协议的连接字段、建议默认值和输入限制。 Gets connection fields, suggested defaults and input constraints for the selected protocol.</summary>
+        /// <param name="protocol">目标设备的通信协议。 Communication protocol of the target device.</param>
         public static IList<PlcConnectionParameterDefinition> ForProtocol(PlcProtocol protocol)
         {
             switch (protocol)
@@ -19,6 +22,7 @@ namespace IPC.Plc.Communication.Core
                     return Network("127.0.0.1", "502", false, new[]
                     {
                         Number("driverOptions.modbusUnitId", "Unit ID", "1", 0, 255, string.Empty),
+                        RegisterStringEncoding(),
                         Select("driverOptions.modbusDataFormat", "数据格式", "ABCD", new[] { "ABCD", "BADC", "CDAB", "DCBA" }, false),
                         InGroup(Number("driverOptions.modbusMaxReadRegisters", "单次最多读寄存器", "125", 1, 125, string.Empty), "Modbus兼容性"),
                         InGroup(Number("driverOptions.modbusMaxWriteRegisters", "单次最多写寄存器", "123", 1, 123, string.Empty), "Modbus兼容性"),
@@ -91,6 +95,7 @@ namespace IPC.Plc.Communication.Core
                             "例如：1,0/2,192.168.1.20/1,3",
                             "每个跳点使用“端口,链路地址”，多个跳点使用“/”分隔。"), "CIP路由"),
                         InGroup(WithHelp(Select("driverOptions.cipBoolArrayMode", "BOOL数组存储", "PackedDint", new[] { "PackedDint", "NativeBool" }, false), "PackedDint 用于 Logix 压缩 BOOL 数组；NativeBool 用于逐元素返回 CIP BOOL 的设备或仿真器。"), "CIP数据格式"),
+                        InGroup(Select("driverOptions.cipByteType", "Byte 标签的 PLC 类型", "BYTE", new[] { "BYTE", "SINT", "USINT" }, false), "CIP数据格式"),
                         InGroup(WithHelp(Select("driverOptions.cipStringFormat", "STRING写入格式", "Logix", new[] { "Logix", "CipString" }, false), "读取会自动兼容两种格式；写入标准 CIP 0xD0 STRING 时选择 CipString。"), "CIP数据格式"),
                         InGroup(Number("driverOptions.cipMaxRequestBytes", "单包最大字节", "400", 64, 4000, "byte"), "CIP高级设置"),
                         InGroup(Number("driverOptions.cipMaxServicesPerPacket", "单包最大服务数", "16", 1, 64, string.Empty), "CIP高级设置")
@@ -111,7 +116,10 @@ namespace IPC.Plc.Communication.Core
                 case PlcProtocol.BeckhoffAds:
                     return Network("127.0.0.1", "48898", false, new[]
                     {
-                        InGroup(WithHelp(Text("driverOptions.amsNetId", "AMS NetId", string.Empty, "例如 192.168.1.20.1.1"), "留空时 IPv4 主机自动补 .1.1；本机 ADS Router 中仍需存在到目标的路由。"), "ADS 目标"),
+                        InGroup(Select("driverOptions.adsTransport", "ADS 连接方式", "Router", new[] { "Router", "Direct" }, false), "ADS 目标"),
+                        InGroup(Text("driverOptions.localAmsNetId", "直连本地 AMS NetId", string.Empty, "例如 192.168.1.10.1.1"), "ADS 目标"),
+                        InGroup(Select("driverOptions.stringEncoding", "直连字符串编码", "Default", new[] { "Default", "ASCII", "Latin1", "UTF-8", "GB18030" }, false), "ADS 数据"),
+                        InGroup(WithHelp(Text("driverOptions.amsNetId", "AMS NetId", string.Empty, "例如 192.168.1.20.1.1"), "留空时 IPv4 主机自动补 .1.1；Router 模式需要配置到目标的路由。"), "ADS 目标"),
                         InGroup(Number("driverOptions.adsPort", "ADS Port", "851", 1, 65535, string.Empty), "ADS 目标"),
                         InGroup(Number("driverOptions.adsStringLength", "默认字符串长度", "80", 1, 4096, "字符"), "ADS 数据"),
                         InGroup(Number("driverOptions.adsMaxBatchItems", "单批最大标签数", "100", 1, 500, string.Empty), "批读优化")
@@ -161,6 +169,7 @@ namespace IPC.Plc.Communication.Core
                     {
                         InGroup(Select("driverOptions.controllerProfile", "PLC系列", "Auto", new[] { "Auto", "Q/L", "iQ-R", "iQ-F/FX5" }, false), "三菱控制器"),
                         InGroup(Select("driverOptions.mcFrameType", "MC帧类型", "3E", new[] { "3E", "4E" }, false), "MC/SLMP帧"),
+                        RegisterStringEncoding(),
                         InGroup(Select("driverOptions.mcDataCode", "数据编码", "Binary", new[] { "Binary", "ASCII" }, false), "MC/SLMP帧"),
                         InGroup(Number("driverOptions.networkNumber", "网络号", "0", 0, 255, string.Empty), "目标路由"),
                         InGroup(Number("driverOptions.pcNumber", "PC号", "255", 0, 255, string.Empty), "目标路由"),
@@ -172,6 +181,7 @@ namespace IPC.Plc.Communication.Core
                     return Network("127.0.0.1", "5001", true, new[]
                     {
                         InGroup(Select("driverOptions.controllerProfile", "PLC系列", "A/FX3", new[] { "A/FX3", "A", "FX3", "Q兼容1E", "FX5兼容1E" }, false), "三菱控制器"),
+                        RegisterStringEncoding(),
                         InGroup(Select("driverOptions.mcDataCode", "数据编码", "Binary", new[] { "Binary", "ASCII" }, false), "MC 1E帧"),
                         InGroup(Number("driverOptions.mcMaxBatchGapPoints", "批读允许间隔", "2", 0, 64, "点"), "批读优化")
                     });
@@ -179,6 +189,7 @@ namespace IPC.Plc.Communication.Core
                     return Network("127.0.0.1", "9600", true, new[]
                     {
                         InGroup(Select("driverOptions.controllerProfile", "控制器系列", "Auto", new[] { "Auto", "CS/CJ/CP", "NJ/NX" }, false), "欧姆龙控制器"),
+                        RegisterStringEncoding(),
                         InGroup(Select("driverOptions.finsDataFormat", "数据格式", "ABCD", new[] { "ABCD", "BADC", "CDAB", "DCBA" }, false), "欧姆龙控制器"),
                         InGroup(WithHelp(Number("driverOptions.sourceNode", "源节点", "0", 0, 254, string.Empty), "0 表示根据本机 IPv4 地址自动推导。"), "FINS 路由"),
                         InGroup(WithHelp(Number("driverOptions.destinationNode", "目标节点", "0", 0, 254, string.Empty), "0 表示根据 PLC IPv4 地址自动推导；跨网段或特殊路由请显式设置。"), "FINS 路由"),
@@ -226,6 +237,7 @@ namespace IPC.Plc.Communication.Core
                     return Serial(new[]
                     {
                         Number("rack", "Slave ID", "1", 1, 247, string.Empty),
+                        RegisterStringEncoding(),
                         Select("driverOptions.modbusDataFormat", "数据格式", "ABCD", new[] { "ABCD", "BADC", "CDAB", "DCBA" }, false),
                         InGroup(Number("driverOptions.maxBatchGapPoints", "批读允许间隔", "2", 0, 64, "点"), "批读优化")
                     }, includeWordOrder: false);
@@ -233,12 +245,13 @@ namespace IPC.Plc.Communication.Core
                     return Serial(new[]
                     {
                         Number("rack", "Slave ID", "1", 1, 247, string.Empty),
+                        RegisterStringEncoding(),
                         Select("driverOptions.modbusDataFormat", "数据格式", "ABCD", new[] { "ABCD", "BADC", "CDAB", "DCBA" }, false),
                         InGroup(Number("driverOptions.maxBatchGapPoints", "批读允许间隔", "2", 0, 64, "点"), "批读优化")
                     }, "7", "Even", "One", false);
                 case PlcProtocol.MitsubishiSerial:
                 case PlcProtocol.MitsubishiQlSerial:
-                    return Serial();
+                    return Serial(new[] { RegisterStringEncoding() });
                 case PlcProtocol.Dlt6452007:
                 case PlcProtocol.Cjt1882004:
                 case PlcProtocol.Cjt1882018:
@@ -273,6 +286,7 @@ namespace IPC.Plc.Communication.Core
                             "Sign",
                             "SignAndEncrypt"
                         }, false),
+                        Switch("opcUaScalarStrings", "零偏移字符串整值读写", "false"),
                         Switch("opcUaAutoTrustServerCertificate", "自动信任证书", "false")
                     };
                 case PlcProtocol.OpcDa:
@@ -323,10 +337,9 @@ namespace IPC.Plc.Communication.Core
             return items;
         }
 
-        private static List<PlcConnectionParameterDefinition> Serial()
-        {
-            return Serial(new PlcConnectionParameterDefinition[0]);
-        }
+        private static PlcConnectionParameterDefinition RegisterStringEncoding() =>
+            Select("driverOptions.stringEncoding", "寄存器字符串编码", "Default",
+                new[] { "Default", "ASCII", "Latin1", "UTF-8", "GB18030" }, false);
 
         private static List<PlcConnectionParameterDefinition> Serial(
             IEnumerable<PlcConnectionParameterDefinition> extra,

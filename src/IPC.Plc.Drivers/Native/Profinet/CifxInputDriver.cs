@@ -5,15 +5,23 @@ using IPC.Plc.Communication.Core;
 
 namespace IPC.Plc.Drivers.Native.Profinet;
 
+/// <summary>在 Windows 上通过 cifX 读取 PROFINET IO 输入映像。 Reads the PROFINET IO input image through cifX on Windows.</summary>
 public sealed class CifxInputDriver() : FactoryTelemetryDriver("native.profinet-cifx-input", "PROFINET IO Controller · cifX 输入映像（Windows）", 0), IPlcLocalDiagnosticResource
 {
+    /// <summary>返回用于诊断的 cifX 板卡名和通道号。 Returns the cifX board name and channel number for diagnostics.</summary>
+    /// <param name="options">设备连接参数。 Device connection settings.</param>
     public string GetLocalDiagnosticResourceId(PlcConnectionOptions options)
     {
         var settings = CifxSettings.Parse(options);
         return settings.Board + ":" + settings.Channel.ToString(CultureInfo.InvariantCulture);
     }
 
+    /// <summary>按连接配置创建客户端，使用前需建立连接。 Creates a client from the connection settings. Connect it before use.</summary>
+    /// <param name="options">设备连接参数。 Device connection settings.</param>
+    /// <returns>使用指定配置的新客户端。 A new client configured with the supplied settings.</returns>
     public override IPlcClient CreateClient(PlcConnectionOptions options) => new CifxInputClient(options, this);
+    /// <summary>返回驱动支持的操作、首选采集方式和并发限制。 Returns supported operations, preferred acquisition mode and concurrency constraints.</summary>
+    /// <returns>描述驱动读写及采集能力的对象。 Description of the driver's read, write and acquisition capabilities.</returns>
     public override PlcClientCapabilities GetCapabilities() => new()
     {
         SupportsRead = true,
@@ -24,6 +32,8 @@ public sealed class CifxInputDriver() : FactoryTelemetryDriver("native.profinet-
         AsyncKind = PlcClientAsyncKind.SyncOnly,
         SupportsAddressValidation = true
     };
+    /// <summary>返回连接参数定义，包括默认值和取值限制。 Returns connection parameter definitions, including defaults and constraints.</summary>
+    /// <returns>可用于生成连接配置表单的参数列表。 Parameter list for building a connection settings form.</returns>
     public override IList<PlcConnectionParameterDefinition> GetConnectionParameters() =>
     [
         new() { Key = "host", Label = "本机 cifX 板卡名或别名", DefaultValue = "cifX0", Required = true },
@@ -34,8 +44,17 @@ public sealed class CifxInputDriver() : FactoryTelemetryDriver("native.profinet-
         new() { Key = "driverOptions.imageByteOrder", Label = "映像数值字节序", ParameterType = "select", Options = ["BigEndian","LittleEndian"], DefaultValue = "BigEndian" },
         new() { Key = "timeoutMilliseconds", Label = "cifX 映像读取超时", ParameterType = "number", Min = 100, Max = 60000, DefaultValue = "1000", Unit = "ms" }
     ];
+    /// <summary>按标签类型返回可用的地址示例。 Returns available sample addresses keyed by tag type.</summary>
+    /// <returns>已提供示例的数据类型到地址的映射。 Address map for data types with available examples.</returns>
     public override IReadOnlyDictionary<PlcDataType, string> GetTagAddressExamples() =>
         Enum.GetValues<PlcDataType>().Where(InputField.Supports).ToDictionary(t => t, t => t == PlcDataType.Bool ? "IN/0.0@8" : "IN/0@8");
+    /// <summary>按协议规则检查标签地址、数据类型和元素范围。 Checks the tag address, data type and element range against protocol rules.</summary>
+    /// <param name="o">设备连接参数。 Device connection settings.</param>
+    /// <param name="address">标签地址，采用目标协议的地址格式。 Tag address in the target protocol's format.</param>
+    /// <param name="type">标签的数据类型。 Tag data type.</param>
+    /// <param name="count">元素数量，字符串使用配置的容量。 Element count, or configured capacity for a string.</param>
+    /// <param name="offset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
+    /// <returns>通过时返回校验后的地址信息，失败时给出原因。 Validated address information on success, or the reason for rejection.</returns>
     public override PlcTagValidationResult ValidateTag(PlcConnectionOptions o, string address, PlcDataType type, int count, int offset)
     {
         try

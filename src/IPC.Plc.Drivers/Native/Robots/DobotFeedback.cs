@@ -5,9 +5,13 @@ using IPC.Plc.Communication.Core;
 
 namespace IPC.Plc.Drivers.Native.Robots;
 
+/// <summary>读取越疆 V4 控制器的实时反馈数据。 Reads real-time feedback from Dobot V4 controllers.</summary>
 public sealed class DobotFeedbackDriver() : DobotFeedbackProfile(false);
+/// <summary>读取越疆 CR/Nova V3 控制器的实时反馈数据。 Reads real-time feedback from Dobot CR/Nova V3 controllers.</summary>
 public sealed class DobotFeedbackV3Driver() : DobotFeedbackProfile(true);
 
+/// <summary>解析越疆机器人不同版本的实时反馈帧。 Provides real-time feedback profiles for different Dobot controller versions.</summary>
+/// <param name="v3">为 true 时解析 V3 反馈，否则解析 V4 反馈。 Selects the V3 feedback format if true, or V4 otherwise.</param>
 public abstract class DobotFeedbackProfile(bool v3) : RobotDriver(v3 ? "native.dobot-feedback-v3" : "native.dobot-feedback",
     v3 ? "Dobot CR/Nova V3 real-time feedback" : "Dobot V4 real-time feedback", 30004, NetworkTransport.Tcp, snapshots: true)
 {
@@ -68,7 +72,12 @@ public abstract class DobotFeedbackProfile(bool v3) : RobotDriver(v3 ? "native.d
         for (int i = 0; i < vectors.Length; i++) fields.Add(vectors[i], new(192 + 48 * i, PlcDataType.Double, 6));
         return fields;
     }
+    /// <summary>按连接配置创建客户端，使用前需建立连接。 Creates a client from the connection settings. Connect it before use.</summary>
+    /// <param name="o">设备连接参数。 Device connection settings.</param>
+    /// <returns>使用指定配置的新客户端。 A new client configured with the supplied settings.</returns>
     public override IPlcClient CreateClient(PlcConnectionOptions o) => new DobotFeedSession(o, this);
+    /// <summary>按标签类型返回可用的地址示例。 Returns available sample addresses keyed by tag type.</summary>
+    /// <returns>已提供示例的数据类型到地址的映射。 Address map for data types with available examples.</returns>
     public override IReadOnlyDictionary<PlcDataType, string> GetTagAddressExamples()
     {
         var examples = new Dictionary<PlcDataType, string>

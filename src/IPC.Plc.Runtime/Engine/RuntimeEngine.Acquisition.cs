@@ -9,6 +9,7 @@ using IPC.Runtime.Configuration;
 
 namespace IPC.Runtime.Engine;
 
+/// <summary>按工程配置调度设备采集、维护快照并协调写入。 Schedules device polling, maintains snapshots and coordinates writes for a project.</summary>
 public sealed partial class RuntimeEngine
 {
     private enum AcquisitionLane { Initial, Healthy, Recovery }

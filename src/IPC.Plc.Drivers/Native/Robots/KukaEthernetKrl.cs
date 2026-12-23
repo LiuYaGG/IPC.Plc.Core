@@ -7,15 +7,23 @@ using IPC.Plc.Communication.Core;
 
 namespace IPC.Plc.Drivers.Native.Robots;
 
+/// <summary>KUKA EthernetKRL XML (TCP) 协议驱动，提供客户端工厂和标签校验。 Driver for KUKA EthernetKRL XML (TCP) with client creation and tag validation.</summary>
 public sealed class KukaEkiDriver() : RobotDriver("native.kuka-ethernetkrl", "KUKA EthernetKRL XML (TCP)", 54600, NetworkTransport.Tcp, snapshots: true)
 {
+    /// <summary>按连接配置创建客户端，使用前需建立连接。 Creates a client from the connection settings. Connect it before use.</summary>
+    /// <param name="o">设备连接参数。 Device connection settings.</param>
+    /// <returns>使用指定配置的新客户端。 A new client configured with the supplied settings.</returns>
     public override IPlcClient CreateClient(PlcConnectionOptions o) => new KukaEkiSession(o, this);
+    /// <summary>返回连接参数定义，包括默认值和取值限制。 Returns connection parameter definitions, including defaults and constraints.</summary>
+    /// <returns>可用于生成连接配置表单的参数列表。 Parameter list for building a connection settings form.</returns>
     public override IList<PlcConnectionParameterDefinition> GetConnectionParameters()
     {
         var p = base.GetConnectionParameters();
         p.Add(new() { Key = "driverOptions.ekiRoot", Label = "EKI 周期报文根元素", ParameterType = "text", DefaultValue = "Robot" });
         return p;
     }
+    /// <summary>按标签类型返回可用的地址示例。 Returns available sample addresses keyed by tag type.</summary>
+    /// <returns>已提供示例的数据类型到地址的映射。 Address map for data types with available examples.</returns>
     public override IReadOnlyDictionary<PlcDataType, string> GetTagAddressExamples() => new Dictionary<PlcDataType, string>
     {
         [PlcDataType.String] = "Robot/Job",

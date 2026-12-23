@@ -23,6 +23,8 @@ namespace IPC.Plc.Communication.MitsubishiMc
             if (offset < 0)
                 throw new ArgumentOutOfRangeException(nameof(offset));
             bool bitAccess = type == PlcDataType.Bool || type == PlcDataType.BoolArray;
+            if (address.IsBitDevice && PlcWordBytes.IsByteType(type))
+                throw new FormatException("三菱 Byte 和 ByteArray 仅支持字软元件。");
             if (address.HasBitOffset && (!bitAccess || address.IsBitDevice))
                 throw new FormatException("仅字软元件的 Bool 或 BoolArray 标签可使用 .bit 后缀。");
 
@@ -36,17 +38,20 @@ namespace IPC.Plc.Communication.MitsubishiMc
         public static T AddWordOffset<T>(this T address, int words) where T : IMitsubishiDeviceAddress<T>
             => address.AddDeviceOffset(checked(words * (address.IsBitDevice ? 16 : 1)));
 
-        public static void EnsureTagRange<T>(this T address, PlcDataType type, int count) where T : IMitsubishiDeviceAddress<T>
+        public static PlcTagValidationResult ValidateRange<T>(this T address, string normalized, PlcDataType type,
+            int count, int elementOffset) where T : IMitsubishiDeviceAddress<T>
         {
             if (count <= 0)
                 throw new ArgumentOutOfRangeException(nameof(count));
             bool bitAccess = type == PlcDataType.Bool || type == PlcDataType.BoolArray;
             int points = bitAccess
                 ? (type == PlcDataType.Bool ? 1 : count)
-                : McDataCodec.GetWordCount(type, count);
+                : McDataCodec.GetWordCount(type, count, elementOffset);
             if (bitAccess && !address.IsBitDevice)
                 points = checked((int)(((long)address.BitOffset + points + 15) / 16));
             address.EnsureTransferRange(points, bitAccess);
+            int bit = type == PlcDataType.ByteArray ? (elementOffset & 1) * 8 : Math.Max(0, address.BitOffset);
+            return PlcTagValidationResult.Valid(normalized, address.DeviceName, (long)address.DeviceNumber * 16 + bit);
         }
 
         public static void EnsureTransferRange<T>(this T address, int points, bool bitAccess) where T : IMitsubishiDeviceAddress<T>

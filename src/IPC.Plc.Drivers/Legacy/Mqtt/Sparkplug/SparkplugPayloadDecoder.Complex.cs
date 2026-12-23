@@ -2,6 +2,7 @@ using System.Text;
 
 namespace IPC.Plc.Drivers.Mqtt.Sparkplug;
 
+/// <summary>将 Protobuf 字节序列解码为 Sparkplug B 消息。 Decodes Protobuf bytes into a Sparkplug B payload.</summary>
 public static partial class SparkplugPayloadDecoder
 {
     private static SparkplugMetaData DecodeMetaData(ReadOnlySpan<byte> bytes)

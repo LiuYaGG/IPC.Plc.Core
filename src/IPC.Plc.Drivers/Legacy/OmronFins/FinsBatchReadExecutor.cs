@@ -144,7 +144,7 @@ namespace IPC.Plc.Communication.OmronFins
             try
             {
                 byte[] data = context.ReadMultipleMemory(points);
-                DecodeSparseResults(items, data, context.DataFormat, results);
+                DecodeSparseResults(items, data, context.DataFormat, context.DriverOptions.StringEncoding, results);
                 return true;
             }
             catch (FinsProtocolException ex) when (ex.Scope == FinsErrorScope.Tag)
@@ -175,7 +175,7 @@ namespace IPC.Plc.Communication.OmronFins
             try
             {
                 byte[] data = await context.ReadMultipleMemoryAsync(points, cancellationToken).ConfigureAwait(false);
-                DecodeSparseResults(items, data, context.DataFormat, results);
+                DecodeSparseResults(items, data, context.DataFormat, context.DriverOptions.StringEncoding, results);
                 return true;
             }
             catch (FinsProtocolException ex) when (ex.Scope == FinsErrorScope.Tag)
@@ -239,7 +239,7 @@ namespace IPC.Plc.Communication.OmronFins
         private static void DecodeSparseResults(
             List<FinsBatchReadItem> items,
             byte[] data,
-            FinsDataFormat dataFormat,
+            FinsDataFormat dataFormat, System.Text.Encoding stringEncoding,
             PlcBatchReadResult[] results)
         {
             int offset = 0;
@@ -257,7 +257,7 @@ namespace IPC.Plc.Communication.OmronFins
                 {
                     object value = item.Kind == FinsBatchReadKind.Bit
                         ? FinsDataCodec.DecodeBits(item.Request.DataType, itemData, item.ValueCount)
-                        : FinsDataCodec.DecodeWords(item.Request.DataType, itemData, item.ValueCount, dataFormat);
+                        : FinsDataCodec.DecodeWords(item.Request.DataType, itemData, item.ValueCount, dataFormat, item.Request.ElementOffset, stringEncoding);
                     string areaName = item.Area.Name + (item.Kind == FinsBatchReadKind.Bit ? ".BIT" : ".WORD");
                     results[item.Index] = PlcBatchReadResult.FromSuccess(
                         item.Request,
@@ -442,7 +442,7 @@ namespace IPC.Plc.Communication.OmronFins
                 int byteOffset = (item.StartPoint - segmentStart) * 2;
                 byte[] itemData = new byte[item.PointCount * 2];
                 Buffer.BlockCopy(data, byteOffset, itemData, 0, itemData.Length);
-                object value = FinsDataCodec.DecodeWords(item.Request.DataType, itemData, item.ValueCount, context.DataFormat);
+                object value = FinsDataCodec.DecodeWords(item.Request.DataType, itemData, item.ValueCount, context.DataFormat, item.Request.ElementOffset, context.DriverOptions.StringEncoding);
                 return PlcBatchReadResult.FromSuccess(item.Request, new PlcReadResult(item.Area.WordCode, item.Area.Name + ".WORD", value));
             }
             catch (Exception ex)
@@ -458,7 +458,7 @@ namespace IPC.Plc.Communication.OmronFins
                 int byteOffset = (item.StartPoint - segmentStart) * 2;
                 byte[] itemData = new byte[item.PointCount * 2];
                 Buffer.BlockCopy(data, byteOffset, itemData, 0, itemData.Length);
-                object value = FinsDataCodec.DecodeWords(item.Request.DataType, itemData, item.ValueCount, context.DataFormat);
+                object value = FinsDataCodec.DecodeWords(item.Request.DataType, itemData, item.ValueCount, context.DataFormat, item.Request.ElementOffset, context.DriverOptions.StringEncoding);
                 return PlcBatchReadResult.FromSuccess(item.Request, new PlcReadResult(item.Area.WordCode, item.Area.Name + ".WORD", value));
             }
             catch (Exception ex)

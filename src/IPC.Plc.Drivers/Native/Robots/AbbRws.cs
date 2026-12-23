@@ -6,13 +6,22 @@ using IPC.Plc.Communication.Core;
 
 namespace IPC.Plc.Drivers.Native.Robots;
 
+/// <summary>ABB IRC5 RWS 1 协议驱动，提供客户端工厂和标签校验。 Driver for ABB IRC5 RWS 1 with client creation and tag validation.</summary>
 public sealed class AbbIrc5Driver() : AbbRwsDriver(false);
+/// <summary>ABB OmniCore RWS 2 协议驱动，提供客户端工厂和标签校验。 Driver for ABB OmniCore RWS 2 with client creation and tag validation.</summary>
 public sealed class AbbOmniCoreDriver() : AbbRwsDriver(true);
 
+/// <summary>ABB 机器人 Web 服务驱动基类，可连接 IRC5 或 OmniCore 控制器。 Base driver for ABB Robot Web Services on IRC5 and OmniCore controllers.</summary>
+/// <param name="v2">为 true 时使用 OmniCore 的 RWS 2，否则使用 IRC5 的 RWS 1。 Selects RWS 2 for OmniCore if true, or RWS 1 for IRC5 otherwise.</param>
 public abstract class AbbRwsDriver(bool v2) : RobotDriver(v2 ? "native.abb-rws2" : "native.abb-rws1",
     v2 ? "ABB OmniCore RWS 2 (HTTPS)" : "ABB IRC5 RWS 1", v2 ? 443 : 80, NetworkTransport.Tcp, true)
 {
+    /// <summary>按连接配置创建客户端，使用前需建立连接。 Creates a client from the connection settings. Connect it before use.</summary>
+    /// <param name="o">设备连接参数。 Device connection settings.</param>
+    /// <returns>使用指定配置的新客户端。 A new client configured with the supplied settings.</returns>
     public override IPlcClient CreateClient(PlcConnectionOptions o) => new AbbSession(o, this, v2);
+    /// <summary>返回连接参数定义，包括默认值和取值限制。 Returns connection parameter definitions, including defaults and constraints.</summary>
+    /// <returns>可用于生成连接配置表单的参数列表。 Parameter list for building a connection settings form.</returns>
     public override IList<PlcConnectionParameterDefinition> GetConnectionParameters()
     {
         var p = base.GetConnectionParameters();
@@ -22,6 +31,8 @@ public abstract class AbbRwsDriver(bool v2) : RobotDriver(v2 ? "native.abb-rws2"
         p.Add(new() { Key = "driverOptions.rwsLogLanguage", Label = "控制器事件文本语言（两位语言代码）", ParameterType = "text", DefaultValue = "en" });
         return p;
     }
+    /// <summary>按标签类型返回可用的地址示例。 Returns available sample addresses keyed by tag type.</summary>
+    /// <returns>已提供示例的数据类型到地址的映射。 Address map for data types with available examples.</returns>
     public override IReadOnlyDictionary<PlcDataType, string> GetTagAddressExamples() => new Dictionary<PlcDataType, string>
     {
         [PlcDataType.String] = "STATE",

@@ -52,6 +52,8 @@ namespace IPC.Plc.Communication.OmronFins
         private byte _serverNode;
         private byte _sid;
 
+        /// <summary>使用指定的连接参数初始化 Omron FINS 客户端。 Initializes the Omron FINS client with the supplied connection settings.</summary>
+        /// <param name="options">设备连接参数。 Device connection settings.</param>
         public FinsClient(PlcConnectionOptions options)
         {
             if (options == null)
@@ -61,6 +63,7 @@ namespace IPC.Plc.Communication.OmronFins
             _dataFormat = _driverOptions.ResolveDataFormat(options.WordOrder);
         }
 
+        /// <summary>获取客户端记录的当前连接状态。 Gets the connection state currently reported by the client.</summary>
         public bool IsConnected
         {
             get
@@ -71,11 +74,13 @@ namespace IPC.Plc.Communication.OmronFins
             }
         }
 
+        /// <summary>获取通信使用的协议标识。 Gets the protocol identifier used for communication.</summary>
         public PlcProtocol Protocol
         {
             get { return PlcProtocol.OmronFins; }
         }
 
+        /// <summary>按当前配置开启通信。 Opens communication using the current settings.</summary>
         public void Connect()
         {
             Disconnect();
@@ -115,6 +120,8 @@ namespace IPC.Plc.Communication.OmronFins
             Handshake();
         }
 
+        /// <summary>按当前配置异步开启通信。 Opens communication asynchronously using the current settings.</summary>
+        /// <param name="cancellationToken">用于请求取消操作的令牌。 Token used to request cancellation.</param>
         public async ValueTask ConnectAsync(CancellationToken cancellationToken)
         {
             Disconnect();
@@ -160,6 +167,7 @@ namespace IPC.Plc.Communication.OmronFins
             await HandshakeAsync(cancellationToken).ConfigureAwait(false);
         }
 
+        /// <summary>断开当前连接并释放会话资源。 Closes the current connection and releases session resources.</summary>
         public void Disconnect()
         {
             if (_stream != null)
@@ -182,12 +190,20 @@ namespace IPC.Plc.Communication.OmronFins
             _udpRemoteEndPoint = null;
         }
 
+        /// <summary>异步断开当前连接并释放会话资源。 Closes the current connection asynchronously and releases session resources.</summary>
+        /// <param name="cancellationToken">用于请求取消操作的令牌。 Token used to request cancellation.</param>
         public ValueTask DisconnectAsync(CancellationToken cancellationToken)
         {
             Disconnect();
             return ValueTask.CompletedTask;
         }
 
+        /// <summary>按指定数据类型和元素范围读取标签。 Reads a tag using the requested type and element range.</summary>
+        /// <param name="addressText">标签地址，采用目标协议的地址格式。 Tag address in the target protocol's format.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="elementCount">元素数量，字符串使用配置的容量。 Element count, or configured capacity for a string.</param>
+        /// <param name="elementOffset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
+        /// <returns>包含解码值和类型信息的读取结果。 Read result with the decoded value and type information.</returns>
         public PlcReadResult Read(string addressText, PlcDataType dataType, int elementCount, int elementOffset)
         {
             FinsDataCodec.EnsureSupportedType(dataType, elementOffset);
@@ -212,13 +228,20 @@ namespace IPC.Plc.Communication.OmronFins
             bool usesCount = PlcDataTypeHelper.IsArray(dataType) || dataType == PlcDataType.String;
             int wordOffset = PlcDataTypeHelper.IsArray(dataType) ? FinsDataCodec.GetWordOffset(dataType, elementOffset) : 0;
             FinsAddress wordStart = address.OffsetWords(wordOffset);
-            int words = FinsDataCodec.GetWordCount(dataType, usesCount ? elementCount : 1);
+            int words = FinsDataCodec.GetWordCount(dataType, usesCount ? elementCount : 1, elementOffset);
             wordStart.EnsureRange(words, false);
             byte[] data = ReadMemory(wordStart.Area.WordCode, wordStart.WireWordAddress, 0, words, _driverOptions.MaxWordCount);
-            object result = FinsDataCodec.DecodeWords(dataType, data, usesCount ? elementCount : 1, _dataFormat);
+            object result = FinsDataCodec.DecodeWords(dataType, data, usesCount ? elementCount : 1, _dataFormat, elementOffset, _driverOptions.StringEncoding);
             return new PlcReadResult(wordStart.Area.WordCode, wordStart.Area.Name + ".WORD", result);
         }
 
+        /// <summary>异步读取指定类型和元素范围的标签值。 Reads a tag asynchronously using the requested type and element range.</summary>
+        /// <param name="addressText">标签地址，采用目标协议的地址格式。 Tag address in the target protocol's format.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="elementCount">元素数量，字符串使用配置的容量。 Element count, or configured capacity for a string.</param>
+        /// <param name="elementOffset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
+        /// <param name="cancellationToken">用于请求取消操作的令牌。 Token used to request cancellation.</param>
+        /// <returns>包含解码值和类型信息的读取结果。 Read result with the decoded value and type information.</returns>
         public async ValueTask<PlcReadResult> ReadAsync(
             string addressText,
             PlcDataType dataType,
@@ -248,13 +271,16 @@ namespace IPC.Plc.Communication.OmronFins
             bool usesCount = PlcDataTypeHelper.IsArray(dataType) || dataType == PlcDataType.String;
             int wordOffset = PlcDataTypeHelper.IsArray(dataType) ? FinsDataCodec.GetWordOffset(dataType, elementOffset) : 0;
             FinsAddress wordStart = address.OffsetWords(wordOffset);
-            int words = FinsDataCodec.GetWordCount(dataType, usesCount ? elementCount : 1);
+            int words = FinsDataCodec.GetWordCount(dataType, usesCount ? elementCount : 1, elementOffset);
             wordStart.EnsureRange(words, false);
             byte[] data = await ReadMemoryAsync(wordStart.Area.WordCode, wordStart.WireWordAddress, 0, words, _driverOptions.MaxWordCount, cancellationToken).ConfigureAwait(false);
-            object result = FinsDataCodec.DecodeWords(dataType, data, usesCount ? elementCount : 1, _dataFormat);
+            object result = FinsDataCodec.DecodeWords(dataType, data, usesCount ? elementCount : 1, _dataFormat, elementOffset, _driverOptions.StringEncoding);
             return new PlcReadResult(wordStart.Area.WordCode, wordStart.Area.Name + ".WORD", result);
         }
 
+        /// <summary>批量读取标签，按请求顺序返回每项的值或错误。 Reads multiple tags and returns a value or error for each request in order.</summary>
+        /// <param name="requests">按期望顺序排列的读取请求。 Read requests in the desired order.</param>
+        /// <returns>与请求逐项对应的读取结果。 One read result per request in the original order.</returns>
         public IList<PlcBatchReadResult> ReadMany(IList<PlcBatchReadRequest> requests)
         {
             EnsureConnected();
@@ -271,6 +297,10 @@ namespace IPC.Plc.Communication.OmronFins
             });
         }
 
+        /// <summary>异步批量读取标签，按请求顺序返回每项的值或错误。 Reads multiple tags asynchronously and returns per-request values or errors in order.</summary>
+        /// <param name="requests">按期望顺序排列的读取请求。 Read requests in the desired order.</param>
+        /// <param name="cancellationToken">用于请求取消操作的令牌。 Token used to request cancellation.</param>
+        /// <returns>与请求逐项对应的读取结果。 One read result per request in the original order.</returns>
         public async ValueTask<IList<PlcBatchReadResult>> ReadManyAsync(
             IList<PlcBatchReadRequest> requests,
             CancellationToken cancellationToken)
@@ -289,10 +319,16 @@ namespace IPC.Plc.Communication.OmronFins
             }, cancellationToken).ConfigureAwait(false);
         }
 
+        /// <summary>按配置编码写入固定字节数，补零并保留范围外的相邻字节。 Writes the configured byte count using the selected encoding, padding with zeros and preserving adjacent bytes.</summary>
+        /// <param name="addressText">标签地址，采用目标协议的地址格式。 Tag address in the target protocol's format.</param>
+        /// <param name="value">要写入的字符串。 String to write.</param>
+        /// <param name="capacity">标签配置的字符串容量，单位为字节。 Configured string capacity in bytes.</param>
+        /// <param name="elementOffset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
+        /// <param name="cancellationToken">用于请求取消操作的令牌。 Token used to request cancellation.</param>
         public async ValueTask WriteStringAsync(string addressText, string value, int capacity, int elementOffset, CancellationToken cancellationToken)
         {
             if (elementOffset != 0) throw new ArgumentException("FINS 字符串不支持元素偏移，请调整起始地址。", nameof(elementOffset));
-            byte[] data = PlcStringCodec.EncodeFixed(value, capacity, System.Text.Encoding.ASCII, 2);
+            byte[] data = PlcStringEncoding.EncodeRegisterString(value, capacity, _driverOptions.StringEncoding);
             FinsAddress address = FinsAddress.Parse(addressText, PlcDataType.String, _driverOptions);
             if (address.HasBitIndex) throw new NotSupportedException("字符串不能使用 FINS 位地址。");
             address.EnsureRange(data.Length / 2, false);
@@ -305,6 +341,11 @@ namespace IPC.Plc.Communication.OmronFins
             await WriteMemoryAsync(address.Area.WordCode, address.WireWordAddress, 0, data, data.Length / 2, _driverOptions.MaxWordCount, cancellationToken).ConfigureAwait(false);
         }
 
+        /// <summary>写入非字符串值。字符串请调用 WriteStringAsync。 Writes a non-string value. Use WriteStringAsync for strings.</summary>
+        /// <param name="addressText">标签地址，采用目标协议的地址格式。 Tag address in the target protocol's format.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="valueText">待写入值的文本表示。 Text representation of the value to write.</param>
+        /// <param name="elementOffset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
         public void Write(string addressText, PlcDataType dataType, string valueText, int elementOffset)
         {
             if (dataType == PlcDataType.String) throw new ArgumentException("字符串写入必须提供标签配置的长度，请使用 WriteStringAsync。");
@@ -327,10 +368,23 @@ namespace IPC.Plc.Communication.OmronFins
             int wordOffset = PlcDataTypeHelper.IsArray(dataType) ? FinsDataCodec.GetWordOffset(dataType, elementOffset) : 0;
             FinsAddress wordStart = address.OffsetWords(wordOffset);
             byte[] data = FinsDataCodec.EncodeWords(dataType, valueText, _dataFormat);
-            wordStart.EnsureRange(data.Length / 2, false);
-            WriteMemory(wordStart.Area.WordCode, wordStart.WireWordAddress, 0, data, data.Length / 2, _driverOptions.MaxWordCount);
+            bool merge = PlcWordBytes.IsByteType(dataType) && PlcWordBytes.NeedsMerge(data.Length, elementOffset);
+            int words = merge ? PlcWordBytes.WordCount(data.Length, elementOffset) : data.Length / 2;
+            wordStart.EnsureRange(words, false);
+            if (merge)
+            {
+                byte[] current = ReadMemory(wordStart.Area.WordCode, wordStart.WireWordAddress, 0, words, _driverOptions.MaxWordCount);
+                data = PlcWordBytes.Merge(current, data, elementOffset);
+            }
+            WriteMemory(wordStart.Area.WordCode, wordStart.WireWordAddress, 0, data, words, _driverOptions.MaxWordCount);
         }
 
+        /// <summary>写入非字符串值。字符串请调用 WriteStringAsync。 Writes a non-string value. Use WriteStringAsync for strings.</summary>
+        /// <param name="addressText">标签地址，采用目标协议的地址格式。 Tag address in the target protocol's format.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="valueText">待写入值的文本表示。 Text representation of the value to write.</param>
+        /// <param name="elementOffset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
+        /// <param name="cancellationToken">用于请求取消操作的令牌。 Token used to request cancellation.</param>
         public async ValueTask WriteAsync(
             string addressText,
             PlcDataType dataType,
@@ -358,10 +412,18 @@ namespace IPC.Plc.Communication.OmronFins
             int wordOffset = PlcDataTypeHelper.IsArray(dataType) ? FinsDataCodec.GetWordOffset(dataType, elementOffset) : 0;
             FinsAddress wordStart = address.OffsetWords(wordOffset);
             byte[] data = FinsDataCodec.EncodeWords(dataType, valueText, _dataFormat);
-            wordStart.EnsureRange(data.Length / 2, false);
-            await WriteMemoryAsync(wordStart.Area.WordCode, wordStart.WireWordAddress, 0, data, data.Length / 2, _driverOptions.MaxWordCount, cancellationToken).ConfigureAwait(false);
+            bool merge = PlcWordBytes.IsByteType(dataType) && PlcWordBytes.NeedsMerge(data.Length, elementOffset);
+            int words = merge ? PlcWordBytes.WordCount(data.Length, elementOffset) : data.Length / 2;
+            wordStart.EnsureRange(words, false);
+            if (merge)
+            {
+                byte[] current = await ReadMemoryAsync(wordStart.Area.WordCode, wordStart.WireWordAddress, 0, words, _driverOptions.MaxWordCount, cancellationToken).ConfigureAwait(false);
+                data = PlcWordBytes.Merge(current, data, elementOffset);
+            }
+            await WriteMemoryAsync(wordStart.Area.WordCode, wordStart.WireWordAddress, 0, data, words, _driverOptions.MaxWordCount, cancellationToken).ConfigureAwait(false);
         }
 
+        /// <summary>关闭连接并释放客户端占用的资源。 Closes the connection and releases resources held by the client.</summary>
         public void Dispose()
         {
             Disconnect();

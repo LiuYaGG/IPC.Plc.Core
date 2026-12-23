@@ -47,6 +47,8 @@ namespace IPC.Plc.Communication.SiemensS7
         private int _pduSize;
         private bool _negotiated;
 
+        /// <summary>使用指定的连接参数初始化 Siemens S7 客户端。 Initializes the Siemens S7 client with the supplied connection settings.</summary>
+        /// <param name="options">设备连接参数。 Device connection settings.</param>
         public S7Client(PlcConnectionOptions options)
         {
             if (options == null)
@@ -63,12 +65,18 @@ namespace IPC.Plc.Communication.SiemensS7
             _pduSize = DefaultPduSize;
         }
 
+        /// <summary>获取用于配置 S7 会话的控制器系列。 Gets the controller profile used to configure the S7 session.</summary>
         public string ControllerProfile { get; private set; }
+        /// <summary>获取 ISO-on-TCP 连接中的本地传输服务访问点。 Gets the local transport service access point for ISO-on-TCP.</summary>
         public ushort LocalTsap { get; private set; }
+        /// <summary>获取 ISO-on-TCP 连接中的远端传输服务访问点。 Gets the remote transport service access point for ISO-on-TCP.</summary>
         public ushort RemoteTsap { get; private set; }
+        /// <summary>获取客户端记录的当前连接状态。 Gets the connection state currently reported by the client.</summary>
         public bool IsConnected { get { return _negotiated && _tcpClient != null && _tcpClient.Connected && _stream != null; } }
+        /// <summary>获取通信使用的协议标识。 Gets the protocol identifier used for communication.</summary>
         public PlcProtocol Protocol { get { return PlcProtocol.SiemensS7; } }
 
+        /// <summary>按当前配置开启通信。 Opens communication using the current settings.</summary>
         public void Connect()
         {
             if (IsConnected)
@@ -98,6 +106,8 @@ namespace IPC.Plc.Communication.SiemensS7
             }
         }
 
+        /// <summary>按当前配置异步开启通信。 Opens communication asynchronously using the current settings.</summary>
+        /// <param name="cancellationToken">用于请求取消操作的令牌。 Token used to request cancellation.</param>
         public async ValueTask ConnectAsync(CancellationToken cancellationToken)
         {
             if (IsConnected)
@@ -123,6 +133,7 @@ namespace IPC.Plc.Communication.SiemensS7
             }
         }
 
+        /// <summary>断开当前连接并释放会话资源。 Closes the current connection and releases session resources.</summary>
         public void Disconnect()
         {
             _negotiated = false;
@@ -135,12 +146,20 @@ namespace IPC.Plc.Communication.SiemensS7
             _tcpClient = null;
         }
 
+        /// <summary>异步断开当前连接并释放会话资源。 Closes the current connection asynchronously and releases session resources.</summary>
+        /// <param name="cancellationToken">用于请求取消操作的令牌。 Token used to request cancellation.</param>
         public ValueTask DisconnectAsync(CancellationToken cancellationToken)
         {
             Disconnect();
             return ValueTask.CompletedTask;
         }
 
+        /// <summary>按指定数据类型和元素范围读取标签。 Reads a tag using the requested type and element range.</summary>
+        /// <param name="address">标签地址，采用目标协议的地址格式。 Tag address in the target protocol's format.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="elementCount">元素数量，字符串使用配置的容量。 Element count, or configured capacity for a string.</param>
+        /// <param name="elementOffset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
+        /// <returns>包含解码值和类型信息的读取结果。 Read result with the decoded value and type information.</returns>
         public PlcReadResult Read(string address, PlcDataType dataType, int elementCount, int elementOffset)
         {
             if (elementCount <= 0)
@@ -163,6 +182,13 @@ namespace IPC.Plc.Communication.SiemensS7
             return new PlcReadResult(0, GetTypeName(dataType), value);
         }
 
+        /// <summary>异步读取指定类型和元素范围的标签值。 Reads a tag asynchronously using the requested type and element range.</summary>
+        /// <param name="address">标签地址，采用目标协议的地址格式。 Tag address in the target protocol's format.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="elementCount">元素数量，字符串使用配置的容量。 Element count, or configured capacity for a string.</param>
+        /// <param name="elementOffset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
+        /// <param name="cancellationToken">用于请求取消操作的令牌。 Token used to request cancellation.</param>
+        /// <returns>包含解码值和类型信息的读取结果。 Read result with the decoded value and type information.</returns>
         public async ValueTask<PlcReadResult> ReadAsync(
             string address,
             PlcDataType dataType,
@@ -190,6 +216,9 @@ namespace IPC.Plc.Communication.SiemensS7
             return new PlcReadResult(0, GetTypeName(dataType), value);
         }
 
+        /// <summary>批量读取标签，按请求顺序返回每项的值或错误。 Reads multiple tags and returns a value or error for each request in order.</summary>
+        /// <param name="requests">按期望顺序排列的读取请求。 Read requests in the desired order.</param>
+        /// <returns>与请求逐项对应的读取结果。 One read result per request in the original order.</returns>
         public IList<PlcBatchReadResult> ReadMany(IList<PlcBatchReadRequest> requests)
         {
             if (!IsConnected)
@@ -209,6 +238,10 @@ namespace IPC.Plc.Communication.SiemensS7
             return S7MultiReadExecutor.ReadMany(requests, this);
         }
 
+        /// <summary>异步批量读取标签，按请求顺序返回每项的值或错误。 Reads multiple tags asynchronously and returns per-request values or errors in order.</summary>
+        /// <param name="requests">按期望顺序排列的读取请求。 Read requests in the desired order.</param>
+        /// <param name="cancellationToken">用于请求取消操作的令牌。 Token used to request cancellation.</param>
+        /// <returns>与请求逐项对应的读取结果。 One read result per request in the original order.</returns>
         public async ValueTask<IList<PlcBatchReadResult>> ReadManyAsync(
             IList<PlcBatchReadRequest> requests,
             CancellationToken cancellationToken)
@@ -230,6 +263,11 @@ namespace IPC.Plc.Communication.SiemensS7
             return await S7MultiReadExecutor.ReadManyAsync(requests, this, cancellationToken).ConfigureAwait(false);
         }
 
+        /// <summary>写入非字符串值。字符串需使用带容量的重载。 Writes a non-string value. Use the overload with a capacity for strings.</summary>
+        /// <param name="address">标签地址，采用目标协议的地址格式。 Tag address in the target protocol's format.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="valueText">待写入值的文本表示。 Text representation of the value to write.</param>
+        /// <param name="elementOffset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
         public void Write(string address, PlcDataType dataType, string valueText, int elementOffset)
         {
             if (dataType == PlcDataType.String)
@@ -237,6 +275,12 @@ namespace IPC.Plc.Communication.SiemensS7
             Write(address, dataType, valueText, 1, elementOffset);
         }
 
+        /// <summary>按指定类型解析文本并写入目标地址。 Parses the text as the requested type and writes it to the target address.</summary>
+        /// <param name="address">标签地址，采用目标协议的地址格式。 Tag address in the target protocol's format.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="valueText">待写入值的文本表示。 Text representation of the value to write.</param>
+        /// <param name="elementCount">元素数量，字符串使用配置的容量。 Element count, or configured capacity for a string.</param>
+        /// <param name="elementOffset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
         public void Write(string address, PlcDataType dataType, string valueText, int elementCount, int elementOffset)
         {
             if (elementOffset < 0)
@@ -255,6 +299,12 @@ namespace IPC.Plc.Communication.SiemensS7
             WriteBytes(s7Address, data);
         }
 
+        /// <summary>写入非字符串值。字符串需使用带容量的重载。 Writes a non-string value. Use the overload with a capacity for strings.</summary>
+        /// <param name="address">标签地址，采用目标协议的地址格式。 Tag address in the target protocol's format.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="valueText">待写入值的文本表示。 Text representation of the value to write.</param>
+        /// <param name="elementOffset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
+        /// <param name="cancellationToken">用于请求取消操作的令牌。 Token used to request cancellation.</param>
         public async ValueTask WriteAsync(
             string address,
             PlcDataType dataType,
@@ -267,9 +317,22 @@ namespace IPC.Plc.Communication.SiemensS7
             await WriteAsync(address, dataType, valueText, 1, elementOffset, cancellationToken).ConfigureAwait(false);
         }
 
+        /// <summary>按配置的 S7 STRING 容量写入字符串，容量不含两字节长度头。 Writes an S7 STRING using its configured capacity, excluding the two-byte header.</summary>
+        /// <param name="address">标签地址，采用目标协议的地址格式。 Tag address in the target protocol's format.</param>
+        /// <param name="value">要写入的字符串。 String to write.</param>
+        /// <param name="capacity">标签配置的字符串容量，单位为字节。 Configured string capacity in bytes.</param>
+        /// <param name="elementOffset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
+        /// <param name="cancellationToken">用于请求取消操作的令牌。 Token used to request cancellation.</param>
         public ValueTask WriteStringAsync(string address, string value, int capacity, int elementOffset, CancellationToken cancellationToken)
             => WriteAsync(address, PlcDataType.String, value, capacity, elementOffset, cancellationToken);
 
+        /// <summary>按指定类型解析文本并异步写入目标地址。 Parses the text as the requested type and writes it asynchronously to the target address.</summary>
+        /// <param name="address">标签地址，采用目标协议的地址格式。 Tag address in the target protocol's format.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="valueText">待写入值的文本表示。 Text representation of the value to write.</param>
+        /// <param name="elementCount">元素数量，字符串使用配置的容量。 Element count, or configured capacity for a string.</param>
+        /// <param name="elementOffset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
+        /// <param name="cancellationToken">用于请求取消操作的令牌。 Token used to request cancellation.</param>
         public async ValueTask WriteAsync(string address, PlcDataType dataType, string valueText,
             int elementCount, int elementOffset, CancellationToken cancellationToken)
         {
@@ -289,6 +352,7 @@ namespace IPC.Plc.Communication.SiemensS7
             await WriteBytesAsync(s7Address, data, cancellationToken).ConfigureAwait(false);
         }
 
+        /// <summary>关闭连接并释放客户端占用的资源。 Closes the connection and releases resources held by the client.</summary>
         public void Dispose()
         {
             Disconnect();

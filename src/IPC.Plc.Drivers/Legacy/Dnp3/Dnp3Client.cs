@@ -11,6 +11,7 @@ using IPC.Plc.Communication.Core;
 
 namespace IPC.Plc.Communication.Dnp3
 {
+    /// <summary>通过 DNP3 TCP 主站采集点值并发送输出命令。 Reads points and sends output commands as a DNP3 TCP master.</summary>
     public sealed class Dnp3Client : IPlcClient, IPlcBatchReadClient, IAsyncPlcClient, IAsyncPlcBatchReadClient
     {
         private readonly PlcConnectionOptions _connection;
@@ -21,15 +22,20 @@ namespace IPC.Plc.Communication.Dnp3
         private IChannel _channel;
         private IMaster _master;
 
+        /// <summary>使用指定的连接参数初始化 DNP3 TCP 客户端。 Initializes the DNP3 TCP client with the supplied connection settings.</summary>
+        /// <param name="connection">设备连接参数。 Device connection settings.</param>
         public Dnp3Client(PlcConnectionOptions connection)
         {
             _connection = connection ?? new PlcConnectionOptions();
             _options = Dnp3DriverOptions.Parse(_connection);
         }
 
+        /// <summary>获取客户端记录的当前连接状态。 Gets the connection state currently reported by the client.</summary>
         public bool IsConnected => _master != null && _listener.State == ChannelState.OPEN;
+        /// <summary>获取通信使用的协议标识。 Gets the protocol identifier used for communication.</summary>
         public PlcProtocol Protocol => PlcProtocol.Dnp3;
 
+        /// <summary>按当前配置开启通信。 Opens communication using the current settings.</summary>
         public void Connect()
         {
             if (IsConnected) return;
@@ -81,8 +87,11 @@ namespace IPC.Plc.Communication.Dnp3
             }
         }
 
+        /// <summary>按当前配置异步开启通信。 Opens communication asynchronously using the current settings.</summary>
+        /// <param name="cancellationToken">用于请求取消操作的令牌。 Token used to request cancellation.</param>
         public ValueTask ConnectAsync(CancellationToken cancellationToken) => new ValueTask(Task.Run(Connect, cancellationToken));
 
+        /// <summary>断开当前连接并释放会话资源。 Closes the current connection and releases session resources.</summary>
         public void Disconnect()
         {
             try { _master?.Shutdown(); } catch { }
@@ -95,12 +104,20 @@ namespace IPC.Plc.Communication.Dnp3
             _handler.Clear();
         }
 
+        /// <summary>异步断开当前连接并释放会话资源。 Closes the current connection asynchronously and releases session resources.</summary>
+        /// <param name="cancellationToken">用于请求取消操作的令牌。 Token used to request cancellation.</param>
         public ValueTask DisconnectAsync(CancellationToken cancellationToken)
         {
             Disconnect();
             return ValueTask.CompletedTask;
         }
 
+        /// <summary>按指定数据类型和元素范围读取标签。 Reads a tag using the requested type and element range.</summary>
+        /// <param name="address">标签地址，采用目标协议的地址格式。 Tag address in the target protocol's format.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="elementCount">元素数量，字符串使用配置的容量。 Element count, or configured capacity for a string.</param>
+        /// <param name="elementOffset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
+        /// <returns>包含解码值和类型信息的读取结果。 Read result with the decoded value and type information.</returns>
         public PlcReadResult Read(string address, PlcDataType dataType, int elementCount, int elementOffset)
         {
             PlcBatchReadRequest request = new PlcBatchReadRequest(address, dataType, elementCount, elementOffset);
@@ -110,9 +127,19 @@ namespace IPC.Plc.Communication.Dnp3
             return result.Result;
         }
 
+        /// <summary>异步读取指定类型和元素范围的标签值。 Reads a tag asynchronously using the requested type and element range.</summary>
+        /// <param name="address">标签地址，采用目标协议的地址格式。 Tag address in the target protocol's format.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="elementCount">元素数量，字符串使用配置的容量。 Element count, or configured capacity for a string.</param>
+        /// <param name="elementOffset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
+        /// <param name="cancellationToken">用于请求取消操作的令牌。 Token used to request cancellation.</param>
+        /// <returns>包含解码值和类型信息的读取结果。 Read result with the decoded value and type information.</returns>
         public ValueTask<PlcReadResult> ReadAsync(string address, PlcDataType dataType, int elementCount, int elementOffset, CancellationToken cancellationToken)
             => new ValueTask<PlcReadResult>(Task.Run(() => Read(address, dataType, elementCount, elementOffset), cancellationToken));
 
+        /// <summary>批量读取标签，按请求顺序返回每项的值或错误。 Reads multiple tags and returns a value or error for each request in order.</summary>
+        /// <param name="requests">按期望顺序排列的读取请求。 Read requests in the desired order.</param>
+        /// <returns>与请求逐项对应的读取结果。 One read result per request in the original order.</returns>
         public IList<PlcBatchReadResult> ReadMany(IList<PlcBatchReadRequest> requests)
         {
             EnsureConnected();
@@ -204,9 +231,18 @@ namespace IPC.Plc.Communication.Dnp3
             }
         }
 
+        /// <summary>异步批量读取标签，按请求顺序返回每项的值或错误。 Reads multiple tags asynchronously and returns per-request values or errors in order.</summary>
+        /// <param name="requests">按期望顺序排列的读取请求。 Read requests in the desired order.</param>
+        /// <param name="cancellationToken">用于请求取消操作的令牌。 Token used to request cancellation.</param>
+        /// <returns>与请求逐项对应的读取结果。 One read result per request in the original order.</returns>
         public ValueTask<IList<PlcBatchReadResult>> ReadManyAsync(IList<PlcBatchReadRequest> requests, CancellationToken cancellationToken)
             => new ValueTask<IList<PlcBatchReadResult>>(Task.Run(() => ReadMany(requests), cancellationToken));
 
+        /// <summary>向二进制或模拟量输出点发送 DNP3 控制命令。 Sends a DNP3 control command to a binary or analog output point.</summary>
+        /// <param name="address">标签地址，采用目标协议的地址格式。 Tag address in the target protocol's format.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="valueText">待写入值的文本表示。 Text representation of the value to write.</param>
+        /// <param name="elementOffset">此操作不支持元素偏移，传 0。 This operation requires a zero offset.</param>
         public void Write(string address, PlcDataType dataType, string valueText, int elementOffset)
         {
             EnsureConnected();
@@ -247,9 +283,16 @@ namespace IPC.Plc.Communication.Dnp3
             }
         }
 
+        /// <summary>向二进制或模拟量输出点发送 DNP3 控制命令。 Sends a DNP3 control command to a binary or analog output point.</summary>
+        /// <param name="address">标签地址，采用目标协议的地址格式。 Tag address in the target protocol's format.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="valueText">待写入值的文本表示。 Text representation of the value to write.</param>
+        /// <param name="elementOffset">此操作不支持元素偏移，传 0。 This operation requires a zero offset.</param>
+        /// <param name="cancellationToken">用于请求取消操作的令牌。 Token used to request cancellation.</param>
         public ValueTask WriteAsync(string address, PlcDataType dataType, string valueText, int elementOffset, CancellationToken cancellationToken)
             => new ValueTask(Task.Run(() => Write(address, dataType, valueText, elementOffset), cancellationToken));
 
+        /// <summary>关闭连接并释放客户端占用的资源。 Closes the connection and releases resources held by the client.</summary>
         public void Dispose() => Disconnect();
 
         private void ExecuteScan(Dnp3PointType pointType, ushort start, ushort stop)

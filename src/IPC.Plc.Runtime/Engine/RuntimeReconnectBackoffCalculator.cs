@@ -19,10 +19,16 @@ using System;
 
 namespace IPC.Runtime.Engine
 {
+    /// <summary>计算设备重连的指数退避时间和抖动。 Calculates exponential backoff and jitter for device reconnection.</summary>
     public static class RuntimeReconnectBackoffCalculator
     {
+        /// <summary>默认抖动上限为基础延迟的 10%。 Default jitter limit of 10% of the base delay.</summary>
         public const int DefaultJitterPercent = 10;
 
+        /// <summary>根据连续失败次数计算有上限的指数退避时间，单位为毫秒。 Computes capped exponential backoff in milliseconds from consecutive failures.</summary>
+        /// <param name="consecutiveFailures">连续失败次数。 Consecutive failure count.</param>
+        /// <param name="baseDelayMs">初始重试间隔，单位为毫秒。 Initial retry delay in milliseconds.</param>
+        /// <param name="maxDelayMs">重试间隔上限，单位为毫秒。 Maximum retry delay in milliseconds.</param>
         public static int CalculateDelayMs(int consecutiveFailures, int baseDelayMs, int maxDelayMs)
         {
             int safeMaxDelay = NormalizeMaxDelay(maxDelayMs);
@@ -41,6 +47,11 @@ namespace IPC.Runtime.Engine
             return (int)Math.Min(delay, safeMaxDelay);
         }
 
+        /// <summary>在退避时间上增加由键决定的抖动，返回不超过上限的毫秒数。 Adds deterministic key-based jitter to the backoff and returns the capped delay in milliseconds.</summary>
+        /// <param name="consecutiveFailures">连续失败次数。 Consecutive failure count.</param>
+        /// <param name="baseDelayMs">初始重试间隔，单位为毫秒。 Initial retry delay in milliseconds.</param>
+        /// <param name="maxDelayMs">重试间隔上限，单位为毫秒。 Maximum retry delay in milliseconds.</param>
+        /// <param name="jitterKey">区分设备的稳定键，用于错开重连。 Stable device key for staggering reconnects.</param>
         public static int CalculateScheduledDelayMs(
             int consecutiveFailures,
             int baseDelayMs,
@@ -55,6 +66,12 @@ namespace IPC.Runtime.Engine
                 DefaultJitterPercent);
         }
 
+        /// <summary>在退避时间上增加由键决定的抖动，返回不超过上限的毫秒数。 Adds deterministic key-based jitter to the backoff and returns the capped delay in milliseconds.</summary>
+        /// <param name="consecutiveFailures">连续失败次数。 Consecutive failure count.</param>
+        /// <param name="baseDelayMs">初始重试间隔，单位为毫秒。 Initial retry delay in milliseconds.</param>
+        /// <param name="maxDelayMs">重试间隔上限，单位为毫秒。 Maximum retry delay in milliseconds.</param>
+        /// <param name="jitterKey">区分设备的稳定键，用于错开重连。 Stable device key for staggering reconnects.</param>
+        /// <param name="jitterPercent">附加延迟的最大百分比。 Maximum percentage of extra delay.</param>
         public static int CalculateScheduledDelayMs(
             int consecutiveFailures,
             int baseDelayMs,

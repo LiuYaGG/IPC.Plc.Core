@@ -6,9 +6,15 @@ using IPC.Plc.Communication.Core;
 
 namespace IPC.Plc.Drivers.Equipment;
 
+/// <summary>IPC-CFX / AMQP 1.0 协议驱动，提供客户端工厂和标签校验。 Driver for IPC-CFX / AMQP 1.0 with client creation and tag validation.</summary>
 public sealed class CfxDriver() : EquipmentDriver("equipment.ipc-cfx", "IPC-CFX / AMQP 1.0", 5671)
 {
+    /// <summary>按连接配置创建客户端，使用前需建立连接。 Creates a client from the connection settings. Connect it before use.</summary>
+    /// <param name="options">设备连接参数。 Device connection settings.</param>
+    /// <returns>使用指定配置的新客户端。 A new client configured with the supplied settings.</returns>
     public override IPlcClient CreateClient(PlcConnectionOptions options) => new CfxClient(options, this);
+    /// <summary>返回连接参数定义，包括默认值和取值限制。 Returns connection parameter definitions, including defaults and constraints.</summary>
+    /// <returns>可用于生成连接配置表单的参数列表。 Parameter list for building a connection settings form.</returns>
     public override IList<PlcConnectionParameterDefinition> GetConnectionParameters()
     {
         var list = base.GetConnectionParameters();
@@ -19,8 +25,14 @@ public sealed class CfxDriver() : EquipmentDriver("equipment.ipc-cfx", "IPC-CFX 
         list.Add(new() { Key = "password", Label = "密码", ParameterType = "password", Secret = true });
         return list;
     }
+    /// <summary>按标签类型返回可用的地址示例。 Returns available sample addresses keyed by tag type.</summary>
+    /// <returns>已提供示例的数据类型到地址的映射。 Address map for data types with available examples.</returns>
     public override IReadOnlyDictionary<PlcDataType, string> GetTagAddressExamples() => Enum.GetValues<PlcDataType>()
         .Where(Supported).ToDictionary(x => x, x => x == PlcDataType.String ? "CFX.Production.WorkStarted" : "CFX.Production.WorkStarted#/MessageBody/Lane");
+    /// <summary>检查设备地址是否可用于指定类型。 Checks whether the equipment address accepts the requested type.</summary>
+    /// <param name="value">待检查的设备地址。 Equipment address to check.</param>
+    /// <param name="type">标签的数据类型。 Tag data type.</param>
+    /// <returns>地址支持指定类型时为 true。 True if the address supports the specified type.</returns>
     protected override bool ValidAddress(string value, PlcDataType type)
     {
         var (name, pointer) = EventClient.Split(value);

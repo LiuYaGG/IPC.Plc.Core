@@ -10,10 +10,7 @@ using Sres.Net.EEIP;
 
 namespace IPC.Plc.Communication.Cip
 {
-    /// <summary>
-    /// 通用 EtherNet/IP 显式消息客户端。与 Rockwell 符号标签驱动分离，
-    /// 面向任意实现 CIP Object Model 的设备。
-    /// </summary>
+    /// <summary>通过独立于 Rockwell 符号标签驱动的通用 EtherNet/IP 客户端访问 CIP 对象，支持显式消息和周期 I/O。 Accesses CIP objects using explicit messages and cyclic I/O independently of the Rockwell symbolic tag driver.</summary>
     public sealed class EtherNetIpClient : IHaGuardedWriteClient, IHaConnectionAdmission, IPlcClient, IPlcBatchReadClient, IAsyncPlcClient, IAsyncPlcBatchReadClient, IPlcStringWriter
     {
         private readonly PlcConnectionOptions _options;
@@ -23,6 +20,8 @@ namespace IPC.Plc.Communication.Cip
         private EEIPClient? _ioClient;
         private bool _implicitConnected;
 
+        /// <summary>使用指定的连接参数初始化 EtherNet/IP 客户端。 Initializes the EtherNet/IP client with the supplied connection settings.</summary>
+        /// <param name="options">设备连接参数。 Device connection settings.</param>
         public EtherNetIpClient(PlcConnectionOptions options)
         {
             _options = options ?? throw new ArgumentNullException(nameof(options));
@@ -30,15 +29,19 @@ namespace IPC.Plc.Communication.Cip
             _inner = new CipClient(_options);
         }
 
+        /// <summary>获取客户端记录的当前连接状态。 Gets the connection state currently reported by the client.</summary>
         public bool IsConnected => _driverOptions.UsesImplicitIo ? _implicitConnected && HasFreshInput(_ioClient) : _inner.IsConnected;
+        /// <summary>获取通信使用的协议标识。 Gets the protocol identifier used for communication.</summary>
         public PlcProtocol Protocol => PlcProtocol.EtherNetIp;
 
+        /// <summary>检查高可用连接准入条件，拒绝自动周期输出的隐式 I/O。 Checks high-availability admission and rejects implicit I/O with autonomous cyclic output.</summary>
         public void CheckHaConnection()
         {
             // Implicit output assemblies are sent periodically inside the vendor SDK.
             if (_driverOptions.UsesImplicitIo) throw new PlcWriteDeniedException("HA_AUTONOMOUS_OUTPUT_UNVERIFIED");
         }
 
+        /// <summary>按当前配置开启通信。 Opens communication using the current settings.</summary>
         public void Connect()
         {
             if (!_driverOptions.UsesImplicitIo)
@@ -113,6 +116,8 @@ namespace IPC.Plc.Communication.Cip
             }
         }
 
+        /// <summary>按当前配置异步开启通信。 Opens communication asynchronously using the current settings.</summary>
+        /// <param name="cancellationToken">用于请求取消操作的令牌。 Token used to request cancellation.</param>
         public async ValueTask ConnectAsync(CancellationToken cancellationToken)
         {
             if (!_driverOptions.UsesImplicitIo)
@@ -124,6 +129,7 @@ namespace IPC.Plc.Communication.Cip
             await PlcClientInvoker.InvokeSynchronousAsync(() => ConnectImplicit(cancellationToken), cancellationToken).ConfigureAwait(false);
         }
 
+        /// <summary>断开当前连接并释放会话资源。 Closes the current connection and releases session resources.</summary>
         public void Disconnect()
         {
             _inner.Disconnect();
@@ -137,12 +143,20 @@ namespace IPC.Plc.Communication.Cip
             }
         }
 
+        /// <summary>异步断开当前连接并释放会话资源。 Closes the current connection asynchronously and releases session resources.</summary>
+        /// <param name="cancellationToken">用于请求取消操作的令牌。 Token used to request cancellation.</param>
         public ValueTask DisconnectAsync(CancellationToken cancellationToken)
         {
             Disconnect();
             return ValueTask.CompletedTask;
         }
 
+        /// <summary>按指定数据类型和元素范围读取标签。 Reads a tag using the requested type and element range.</summary>
+        /// <param name="address">标签地址，采用目标协议的地址格式。 Tag address in the target protocol's format.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="elementCount">元素数量，字符串使用配置的容量。 Element count, or configured capacity for a string.</param>
+        /// <param name="elementOffset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
+        /// <returns>包含解码值和类型信息的读取结果。 Read result with the decoded value and type information.</returns>
         public PlcReadResult Read(string address, PlcDataType dataType, int elementCount, int elementOffset)
         {
             if (EtherNetIpIoAddress.IsIoAddress(address))
@@ -151,6 +165,13 @@ namespace IPC.Plc.Communication.Cip
             return _inner.Read(EtherNetIpAddress.Normalize(address), dataType, elementCount, elementOffset);
         }
 
+        /// <summary>异步读取指定类型和元素范围的标签值。 Reads a tag asynchronously using the requested type and element range.</summary>
+        /// <param name="address">标签地址，采用目标协议的地址格式。 Tag address in the target protocol's format.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="elementCount">元素数量，字符串使用配置的容量。 Element count, or configured capacity for a string.</param>
+        /// <param name="elementOffset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
+        /// <param name="cancellationToken">用于请求取消操作的令牌。 Token used to request cancellation.</param>
+        /// <returns>包含解码值和类型信息的读取结果。 Read result with the decoded value and type information.</returns>
         public ValueTask<PlcReadResult> ReadAsync(
             string address,
             PlcDataType dataType,
@@ -159,6 +180,9 @@ namespace IPC.Plc.Communication.Cip
             CancellationToken cancellationToken) =>
             ReadAsyncCore(address, dataType, elementCount, elementOffset, cancellationToken);
 
+        /// <summary>批量读取标签，按请求顺序返回每项的值或错误。 Reads multiple tags and returns a value or error for each request in order.</summary>
+        /// <param name="requests">按期望顺序排列的读取请求。 Read requests in the desired order.</param>
+        /// <returns>与请求逐项对应的读取结果。 One read result per request in the original order.</returns>
         public IList<PlcBatchReadResult> ReadMany(IList<PlcBatchReadRequest> requests)
         {
             if (ContainsIoAddress(requests))
@@ -168,6 +192,10 @@ namespace IPC.Plc.Communication.Cip
             return RemapResults(requests, _inner.ReadMany(normalized));
         }
 
+        /// <summary>异步批量读取标签，按请求顺序返回每项的值或错误。 Reads multiple tags asynchronously and returns per-request values or errors in order.</summary>
+        /// <param name="requests">按期望顺序排列的读取请求。 Read requests in the desired order.</param>
+        /// <param name="cancellationToken">用于请求取消操作的令牌。 Token used to request cancellation.</param>
+        /// <returns>与请求逐项对应的读取结果。 One read result per request in the original order.</returns>
         public async ValueTask<IList<PlcBatchReadResult>> ReadManyAsync(
             IList<PlcBatchReadRequest> requests,
             CancellationToken cancellationToken)
@@ -180,6 +208,11 @@ namespace IPC.Plc.Communication.Cip
             return RemapResults(requests, results);
         }
 
+        /// <summary>按指定类型解析文本并写入目标地址。 Parses the text as the requested type and writes it to the target address.</summary>
+        /// <param name="address">标签地址，采用目标协议的地址格式。 Tag address in the target protocol's format.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="valueText">待写入值的文本表示。 Text representation of the value to write.</param>
+        /// <param name="elementOffset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
         public void Write(string address, PlcDataType dataType, string valueText, int elementOffset)
         {
             if (EtherNetIpIoAddress.IsIoAddress(address))
@@ -192,6 +225,12 @@ namespace IPC.Plc.Communication.Cip
             _inner.Write(EtherNetIpAddress.Normalize(address), dataType, valueText, elementOffset);
         }
 
+        /// <summary>按指定类型解析文本并异步写入目标地址。 Parses the text as the requested type and writes it asynchronously to the target address.</summary>
+        /// <param name="address">标签地址，采用目标协议的地址格式。 Tag address in the target protocol's format.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="valueText">待写入值的文本表示。 Text representation of the value to write.</param>
+        /// <param name="elementOffset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
+        /// <param name="cancellationToken">用于请求取消操作的令牌。 Token used to request cancellation.</param>
         public ValueTask WriteAsync(
             string address,
             PlcDataType dataType,
@@ -200,6 +239,7 @@ namespace IPC.Plc.Communication.Cip
             CancellationToken cancellationToken) =>
             WriteAsyncCore(address, dataType, valueText, elementOffset, cancellationToken);
 
+        /// <summary>关闭连接并释放客户端占用的资源。 Closes the connection and releases resources held by the client.</summary>
         public void Dispose()
         {
             Disconnect();
@@ -225,6 +265,12 @@ namespace IPC.Plc.Communication.Cip
                 cancellationToken).ConfigureAwait(false);
         }
 
+        /// <summary>为周期 I/O 按容量写入字符串，显式属性使用其原生格式。 Writes a capacity-limited string for cyclic I/O or uses the native format of an explicit attribute.</summary>
+        /// <param name="address">标签地址，采用目标协议的地址格式。 Tag address in the target protocol's format.</param>
+        /// <param name="value">要写入的字符串。 String to write.</param>
+        /// <param name="capacity">标签配置的字符串容量，单位为字节。 Configured string capacity in bytes.</param>
+        /// <param name="elementOffset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
+        /// <param name="cancellationToken">用于请求取消操作的令牌。 Token used to request cancellation.</param>
         public async ValueTask WriteStringAsync(string address, string value, int capacity, int elementOffset, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();

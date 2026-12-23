@@ -17,10 +17,8 @@ public static partial class PlcDriverPluginRegistry
         public DateTime CreatedUtc { get; set; }
     }
 
-    /// <summary>
-    /// Fingerprints trust configuration and persisted receipts, without opening an upgrade ZIP.
-    /// This is only a recovery cache key; driver DLLs still undergo normal hash/signature verification.
-    /// </summary>
+    /// <summary>根据当前信任配置和已保存的升级记录计算恢复缓存键，无需打开升级包。 Computes a recovery cache key from trust settings and saved upgrade receipts without opening the upgrade package.</summary>
+    /// <returns>信任状态的 SHA-256 摘要。驱动文件仍须单独校验。 The SHA-256 digest of the trust state. Driver files still require separate verification.</returns>
     public static string GetUpgradeTrustStateSha256()
     {
         lock (SyncRoot)
@@ -33,7 +31,13 @@ public static partial class PlcDriverPluginRegistry
         }
     }
 
-    /// <summary>Called only after authorized package validation and extraction.</summary>
+    /// <summary>在升级包获得授权、完成校验和解压后，为符合条件的驱动保存升级信任记录。 Persists trust receipts for eligible drivers after upgrade authorization, validation and extraction.</summary>
+    /// <param name="payloadDirectory">已解压的升级文件目录。 Directory containing the extracted upgrade files.</param>
+    /// <param name="installDirectory">目标安装目录。 The target installation directory.</param>
+    /// <param name="packageId">已校验的升级包标识。 Identifier of the validated upgrade package.</param>
+    /// <param name="packageSha256">升级包的 SHA-256 摘要。 The SHA-256 digest of the upgrade package.</param>
+    /// <param name="previousDirectory">旧安装目录。传入 null 时使用当前已注册的外部驱动。 Previous installation directory. A null value selects the currently registered external drivers.</param>
+    /// <returns>本次保存的驱动信任记录数。 The number of driver trust receipts saved.</returns>
     public static int PreserveUpgradeTrust(string payloadDirectory, string installDirectory, string packageId, string packageSha256, string? previousDirectory = null)
     {
         if (string.IsNullOrWhiteSpace(packageId) || packageSha256.Length != 64)

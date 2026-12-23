@@ -29,8 +29,11 @@ namespace IPC.Runtime.Configuration
     
     
     
+    /// <summary>复制配置，使运行时与编辑中的工程相互独立。 Copies configuration to isolate the running project from edits.</summary>
     public static class ProjectConfigCloner
     {
+        /// <summary>深复制工程配置，源为空时返回新工程。 Deep-copies a project, returning a new project if the source is null.</summary>
+        /// <param name="source">要复制的源配置。 Source configuration to copy.</param>
         public static ProjectConfig Clone(ProjectConfig source)
         {
             if (source == null)
@@ -68,6 +71,8 @@ namespace IPC.Runtime.Configuration
             return target;
         }
 
+        /// <summary>复制通道及调度设置，源为空时返回空引用。 Copies channel and scheduling settings, returning null for a null source.</summary>
+        /// <param name="source">要复制的源配置。 Source configuration to copy.</param>
         public static ChannelConfig? CloneChannel(ChannelConfig? source)
         {
             if (source == null)
@@ -203,7 +208,7 @@ namespace IPC.Runtime.Configuration
 
         /// <summary>
         /// 深复制虚拟模型标签配置。
-        /// </summary>
+        /// Deep-copies the model settings of a virtual tag.</summary>
         private static VirtualModelTagConfig CloneVirtualModel(VirtualModelTagConfig? source)
         {
             source ??= new VirtualModelTagConfig();
@@ -256,6 +261,8 @@ namespace IPC.Runtime.Configuration
                 OpcUaSecurityPolicy = source.OpcUaSecurityPolicy,
                 OpcUaMessageSecurityMode = source.OpcUaMessageSecurityMode,
                 OpcUaAutoTrustServerCertificate = source.OpcUaAutoTrustServerCertificate,
+                OpcUaScalarStrings = source.OpcUaScalarStrings,
+                OpcUaDesktopCertificateStore = source.OpcUaDesktopCertificateStore ?? string.Empty,
                 OpcUaQueueSize = source.OpcUaQueueSize,
                 OpcDaServerProgId = source.OpcDaServerProgId,
                 OpcDaGroupName = source.OpcDaGroupName,
@@ -264,7 +271,9 @@ namespace IPC.Runtime.Configuration
             };
         }
 
-        private static ScalingConfig CloneScaling(ScalingConfig? source)
+        /// <summary>复制缩放设置，源为空时使用默认值。 Copies scaling settings, using defaults for a null source.</summary>
+        /// <param name="source">要复制的源配置。 Source configuration to copy.</param>
+        public static ScalingConfig CloneScaling(ScalingConfig? source)
         {
             if (source == null)
                 return ScalingConfig.Default();
@@ -331,7 +340,9 @@ namespace IPC.Runtime.Configuration
             return target;
         }
 
-        private static TagAlarmConfig CloneAlarm(TagAlarmConfig? source)
+        /// <summary>复制报警配置，源为空时使用默认值。 Copies alarm settings, using defaults for a null source.</summary>
+        /// <param name="source">要复制的源配置。 Source configuration to copy.</param>
+        public static TagAlarmConfig CloneAlarm(TagAlarmConfig? source)
         {
             if (source == null)
                 return TagAlarmConfig.Default();

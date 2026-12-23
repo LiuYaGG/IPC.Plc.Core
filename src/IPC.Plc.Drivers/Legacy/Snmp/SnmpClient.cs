@@ -12,6 +12,7 @@ using Lextm.SharpSnmpLib.Security;
 
 namespace IPC.Plc.Communication.Snmp
 {
+    /// <summary>通过 SNMP v1/v2c/v3 读写设备数据。 Reads and writes device data over SNMP v1/v2c/v3.</summary>
     public sealed class SnmpClient : IPlcClient, IPlcBatchReadClient, IAsyncPlcClient, IAsyncPlcBatchReadClient
     {
         private readonly PlcConnectionOptions _connection;
@@ -20,17 +21,24 @@ namespace IPC.Plc.Communication.Snmp
         private ISnmpMessage _v3Report;
         private bool _connected;
 
+        /// <summary>使用指定的连接参数初始化 SNMP v1/v2c/v3 客户端。 Initializes the SNMP v1/v2c/v3 client with the supplied connection settings.</summary>
+        /// <param name="connection">设备连接参数。 Device connection settings.</param>
         public SnmpClient(PlcConnectionOptions connection)
         {
             _connection = connection ?? new PlcConnectionOptions();
             _options = SnmpDriverOptions.Parse(_connection);
         }
 
+        /// <summary>获取客户端记录的当前连接状态。 Gets the connection state currently reported by the client.</summary>
         public bool IsConnected => _connected;
+        /// <summary>获取通信使用的协议标识。 Gets the protocol identifier used for communication.</summary>
         public PlcProtocol Protocol => PlcProtocol.Snmp;
 
+        /// <summary>按当前配置开启通信。 Opens communication using the current settings.</summary>
         public void Connect() => ConnectAsync(CancellationToken.None).AsTask().GetAwaiter().GetResult();
 
+        /// <summary>按当前配置异步开启通信。 Opens communication asynchronously using the current settings.</summary>
+        /// <param name="cancellationToken">用于请求取消操作的令牌。 Token used to request cancellation.</param>
         public async ValueTask ConnectAsync(CancellationToken cancellationToken)
         {
             if (_connected)
@@ -49,6 +57,7 @@ namespace IPC.Plc.Communication.Snmp
             _connected = true;
         }
 
+        /// <summary>断开当前连接并释放会话资源。 Closes the current connection and releases session resources.</summary>
         public void Disconnect()
         {
             _connected = false;
@@ -56,15 +65,30 @@ namespace IPC.Plc.Communication.Snmp
             _endpoint = null;
         }
 
+        /// <summary>异步断开当前连接并释放会话资源。 Closes the current connection asynchronously and releases session resources.</summary>
+        /// <param name="cancellationToken">用于请求取消操作的令牌。 Token used to request cancellation.</param>
         public ValueTask DisconnectAsync(CancellationToken cancellationToken)
         {
             Disconnect();
             return ValueTask.CompletedTask;
         }
 
+        /// <summary>按指定数据类型和元素范围读取标签。 Reads a tag using the requested type and element range.</summary>
+        /// <param name="address">点分十进制 OID。 Numeric OID in dotted decimal notation.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="elementCount">单个 OID，传 1。 Use one for a single OID.</param>
+        /// <param name="elementOffset">SNMP 不使用偏移，传 0。 Use zero because SNMP does not use offsets.</param>
+        /// <returns>包含解码值和类型信息的读取结果。 Read result with the decoded value and type information.</returns>
         public PlcReadResult Read(string address, PlcDataType dataType, int elementCount, int elementOffset)
             => ReadAsync(address, dataType, elementCount, elementOffset, CancellationToken.None).AsTask().GetAwaiter().GetResult();
 
+        /// <summary>异步读取指定类型和元素范围的标签值。 Reads a tag asynchronously using the requested type and element range.</summary>
+        /// <param name="address">点分十进制 OID。 Numeric OID in dotted decimal notation.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="elementCount">单个 OID，传 1。 Use one for a single OID.</param>
+        /// <param name="elementOffset">SNMP 不使用偏移，传 0。 Use zero because SNMP does not use offsets.</param>
+        /// <param name="cancellationToken">用于请求取消操作的令牌。 Token used to request cancellation.</param>
+        /// <returns>包含解码值和类型信息的读取结果。 Read result with the decoded value and type information.</returns>
         public async ValueTask<PlcReadResult> ReadAsync(
             string address,
             PlcDataType dataType,
@@ -84,9 +108,16 @@ namespace IPC.Plc.Communication.Snmp
             return Decode(values[0], dataType);
         }
 
+        /// <summary>批量读取标签，按请求顺序返回每项的值或错误。 Reads multiple tags and returns a value or error for each request in order.</summary>
+        /// <param name="requests">按期望顺序排列的读取请求。 Read requests in the desired order.</param>
+        /// <returns>与请求逐项对应的读取结果。 One read result per request in the original order.</returns>
         public IList<PlcBatchReadResult> ReadMany(IList<PlcBatchReadRequest> requests)
             => ReadManyAsync(requests, CancellationToken.None).AsTask().GetAwaiter().GetResult();
 
+        /// <summary>异步批量读取标签，按请求顺序返回每项的值或错误。 Reads multiple tags asynchronously and returns per-request values or errors in order.</summary>
+        /// <param name="requests">按期望顺序排列的读取请求。 Read requests in the desired order.</param>
+        /// <param name="cancellationToken">用于请求取消操作的令牌。 Token used to request cancellation.</param>
+        /// <returns>与请求逐项对应的读取结果。 One read result per request in the original order.</returns>
         public async ValueTask<IList<PlcBatchReadResult>> ReadManyAsync(
             IList<PlcBatchReadRequest> requests,
             CancellationToken cancellationToken)
@@ -131,9 +162,20 @@ namespace IPC.Plc.Communication.Snmp
             return ordered;
         }
 
+        /// <summary>发送 SNMP SET 请求更新指定 OID 的值。 Sends an SNMP SET request to update the specified OID.</summary>
+        /// <param name="address">点分十进制 OID。 Numeric OID in dotted decimal notation.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="valueText">待写入值的文本表示。 Text representation of the value to write.</param>
+        /// <param name="elementOffset">此操作不支持元素偏移，传 0。 This operation requires a zero offset.</param>
         public void Write(string address, PlcDataType dataType, string valueText, int elementOffset)
             => WriteAsync(address, dataType, valueText, elementOffset, CancellationToken.None).AsTask().GetAwaiter().GetResult();
 
+        /// <summary>发送 SNMP SET 请求更新指定 OID 的值。 Sends an SNMP SET request to update the specified OID.</summary>
+        /// <param name="address">点分十进制 OID。 Numeric OID in dotted decimal notation.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="valueText">待写入值的文本表示。 Text representation of the value to write.</param>
+        /// <param name="elementOffset">此操作不支持元素偏移，传 0。 This operation requires a zero offset.</param>
+        /// <param name="cancellationToken">用于请求取消操作的令牌。 Token used to request cancellation.</param>
         public async ValueTask WriteAsync(
             string address,
             PlcDataType dataType,
@@ -148,6 +190,7 @@ namespace IPC.Plc.Communication.Snmp
             await ExecuteSetAsync(new List<Variable> { variable }, cancellationToken).ConfigureAwait(false);
         }
 
+        /// <summary>关闭连接并释放客户端占用的资源。 Closes the connection and releases resources held by the client.</summary>
         public void Dispose() => Disconnect();
 
         private async ValueTask<IList<Variable>> ExecuteGetAsync(IList<Variable> variables, CancellationToken cancellationToken)

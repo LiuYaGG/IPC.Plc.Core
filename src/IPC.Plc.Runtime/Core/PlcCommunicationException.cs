@@ -28,13 +28,19 @@ namespace IPC.Plc.Communication.Core
     
     
     
+    /// <summary>表示 PLC 通信链路或 I/O 执行失败。 Reports failures in PLC transport or I/O execution.</summary>
     public class PlcCommunicationException : Exception
     {
+        /// <summary>用通信失败信息创建异常。 Creates an exception with the communication failure message.</summary>
+        /// <param name="message">失败或延后的原因。 Reason for failure or deferral.</param>
         public PlcCommunicationException(string message)
             : base(message)
         {
         }
 
+        /// <summary>记录通信失败信息及底层异常。 Records the communication failure message and the underlying exception.</summary>
+        /// <param name="message">失败或延后的原因。 Reason for failure or deferral.</param>
+        /// <param name="innerException">导致此错误的底层异常。 Underlying exception that caused the error.</param>
         public PlcCommunicationException(string message, Exception innerException)
             : base(message, innerException)
         {

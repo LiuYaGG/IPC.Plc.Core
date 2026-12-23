@@ -20,6 +20,8 @@ namespace IPC.Plc.Communication.Cip
 
         public bool UsesNativeBoolArrays => BoolArrayMode.Equals("NativeBool", StringComparison.OrdinalIgnoreCase);
 
+        public ushort ByteType { get; private set; } = CipTypeCodes.Byte;
+
         public string StringFormat { get; private set; } = "Logix";
 
         public bool UsesStandardCipString => StringFormat.Equals("CipString", StringComparison.OrdinalIgnoreCase);
@@ -43,6 +45,14 @@ namespace IPC.Plc.Communication.Cip
                 options.MaxRequestBytes = GetInt32(root, "cipMaxRequestBytes", options.MaxRequestBytes, 64, 4000);
                 options.MaxServicesPerPacket = GetInt32(root, "cipMaxServicesPerPacket", options.MaxServicesPerPacket, 1, 64);
                 options.BoolArrayMode = GetString(root, "cipBoolArrayMode", options.BoolArrayMode);
+                if (root.TryGetProperty("cipByteType", out var byteType))
+                    options.ByteType = (byteType.ValueKind == JsonValueKind.String ? byteType.GetString()?.Trim().ToUpperInvariant() : null) switch
+                    {
+                        "SINT" => CipTypeCodes.Sint,
+                        "USINT" => CipTypeCodes.Usint,
+                        "BYTE" => CipTypeCodes.Byte,
+                        _ => throw new ArgumentException("cipByteType 必须为 BYTE、SINT 或 USINT。")
+                    };
                 options.StringFormat = GetString(root, "cipStringFormat", options.StringFormat);
 
                 if (options.ControllerProfile.Equals("Micro800", StringComparison.OrdinalIgnoreCase))

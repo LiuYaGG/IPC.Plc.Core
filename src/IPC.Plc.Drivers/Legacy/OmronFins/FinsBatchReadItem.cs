@@ -41,6 +41,8 @@ namespace IPC.Plc.Communication.OmronFins
             if (address.HasBitIndex)
                 throw new NotSupportedException("Non-BOOL FINS reads cannot use bit addresses.");
 
+            if (PlcWordBytes.IsByteType(request.DataType) && request.ElementCount <= 0)
+                throw new ArgumentOutOfRangeException(nameof(request.ElementCount));
             int elementCount = Math.Max(1, request.ElementCount);
             bool usesCount = PlcDataTypeHelper.IsArray(request.DataType) || request.DataType == PlcDataType.String;
             int valueCount = usesCount ? elementCount : 1;
@@ -48,7 +50,7 @@ namespace IPC.Plc.Communication.OmronFins
                 ? FinsDataCodec.GetWordOffset(request.DataType, request.ElementOffset)
                 : 0;
             FinsAddress start = address.OffsetWords(wordOffset);
-            int wordCount = FinsDataCodec.GetWordCount(request.DataType, valueCount);
+            int wordCount = FinsDataCodec.GetWordCount(request.DataType, valueCount, request.ElementOffset);
             start.EnsureRange(wordCount, false);
             return Create(index, request, start.Area, FinsBatchReadKind.Word, start.Area.WordCode, start.WireWordAddress, wordCount, valueCount);
         }

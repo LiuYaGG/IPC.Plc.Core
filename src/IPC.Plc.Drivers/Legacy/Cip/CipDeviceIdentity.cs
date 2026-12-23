@@ -4,14 +4,22 @@ using System.Text;
 
 namespace IPC.Plc.Communication.Cip
 {
+    /// <summary>描述 EtherNet/IP 设备在 ListIdentity 响应中报告的身份信息。 Describes the device identity reported in an EtherNet/IP ListIdentity response.</summary>
     public sealed class CipDeviceIdentity
     {
+        /// <summary>获取设备报告的 CIP 厂商编号。 Gets the CIP vendor identifier reported by the device.</summary>
         public ushort VendorId { get; private set; }
+        /// <summary>获取 CIP 设备类型码。 Gets the CIP device type code.</summary>
         public ushort DeviceType { get; private set; }
+        /// <summary>获取厂商定义的产品代码。 Gets the vendor-defined product code.</summary>
         public ushort ProductCode { get; private set; }
+        /// <summary>获取设备版本的主版本号。 Gets the major device revision.</summary>
         public byte MajorRevision { get; private set; }
+        /// <summary>获取设备版本的次版本号。 Gets the minor device revision.</summary>
         public byte MinorRevision { get; private set; }
+        /// <summary>获取设备序列号。 Gets the device serial number.</summary>
         public uint SerialNumber { get; private set; }
+        /// <summary>获取设备报告的产品名称。 Gets the product name reported by the device.</summary>
         public string ProductName { get; private set; } = string.Empty;
 
         internal static CipDeviceIdentity TryParse(byte[] body)

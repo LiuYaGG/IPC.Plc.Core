@@ -36,8 +36,12 @@ namespace IPC.Plc.Communication.Cip
     
     
     
+    /// <summary>将符号标签路径编码为 CIP 请求路径。 Encodes symbolic tag paths for CIP requests.</summary>
     public static class CipPath
     {
+        /// <summary>将符号名、成员名和数组下标编码为字对齐的 CIP 路径。 Encodes symbols, members and array indices into a word-aligned CIP path.</summary>
+        /// <param name="tagName">CIP 符号路径，可包含结构成员和数组下标。 CIP symbolic path, optionally including members and array indices.</param>
+        /// <returns>可直接放入 CIP 请求的路径字节。 Encoded path bytes for a CIP request.</returns>
         public static byte[] EncodeTagPath(string tagName)
         {
             if (string.IsNullOrWhiteSpace(tagName))

@@ -1,7 +1,10 @@
 namespace IPC.Plc.Communication.Core
 {
+    /// <summary>按协议提供默认能力并校正客户端的能力声明。 Supplies protocol defaults and normalizes client capability declarations.</summary>
     public static class PlcClientCapabilityCatalog
     {
+        /// <summary>获取指定协议的默认读写方式和限制。 Gets the default I/O modes and limits for a protocol.</summary>
+        /// <param name="protocol">目标设备的通信协议。 Communication protocol of the target device.</param>
         public static PlcClientCapabilities ForProtocol(PlcProtocol protocol)
         {
             switch (protocol)
@@ -74,6 +77,9 @@ namespace IPC.Plc.Communication.Core
             }
         }
 
+        /// <summary>在副本中校正能力标志、数量限制和首选读取方式，未提供声明时使用协议默认值。 Normalizes flags, limits and preferred read mode on a copy, using protocol defaults when no declaration is available.</summary>
+        /// <param name="capabilities">驱动声明的能力，可为空。 Optional capability declaration from the driver.</param>
+        /// <param name="fallbackProtocol">未提供能力时使用的协议。 Protocol used when no capabilities are supplied.</param>
         public static PlcClientCapabilities Normalize(PlcClientCapabilities? capabilities, PlcProtocol fallbackProtocol)
         {
             PlcClientCapabilities result = capabilities == null

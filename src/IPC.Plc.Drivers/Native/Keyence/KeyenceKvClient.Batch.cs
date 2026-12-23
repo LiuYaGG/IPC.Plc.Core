@@ -19,10 +19,10 @@ internal sealed partial class KeyenceKvClient
             var request = requests[i];
             try
             {
-                var address = KeyenceAddress.Parse(request.Address, request.DataType, request.ElementCount, request.ElementOffset);
+                var address = KeyenceAddress.Parse(request.Address, request.DataType, request.ElementCount, request.ElementOffset, registers.RawNumbers);
                 planned.Add(new Item(i, request, address));
             }
-            catch (ArgumentException error)
+            catch (Exception error) when (error is ArgumentException or FormatException)
             {
                 results[i] = PlcBatchReadResult.FromFailure(request, error.Message, PlcReadFailureScope.Tag);
             }
@@ -75,7 +75,7 @@ internal sealed partial class KeyenceKvClient
             int offset = (item.Address.Position - start.Position) / start.Width;
             try
             {
-                var value = Decode(item.Request.DataType, fields, offset, item.Request.ElementCount);
+                var value = Decode(item.Request.DataType, fields, offset, item.Request.ElementCount, item.Address.Registers);
                 results[item.Index] = PlcBatchReadResult.FromSuccess(item.Request, value);
             }
             catch (PlcProtocolException error)

@@ -6,8 +6,12 @@ using Lextm.SharpSnmpLib;
 
 namespace IPC.Plc.Communication.Snmp
 {
+    /// <summary>在 SNMP 变量值与 PLC 标签值之间转换。 Converts between SNMP variable values and PLC tag values.</summary>
     public static class SnmpDataCodec
     {
+        /// <summary>将 SNMP 响应值转换为请求的标签类型。 Converts an SNMP response value to the requested tag type.</summary>
+        /// <param name="data">要解码的原始数据。 Raw data to decode.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
         public static object Decode(ISnmpData data, PlcDataType dataType)
         {
             if (data == null || data.TypeCode == SnmpType.NoSuchInstance || data.TypeCode == SnmpType.NoSuchObject || data.TypeCode == SnmpType.EndOfMibView)
@@ -33,6 +37,9 @@ namespace IPC.Plc.Communication.Snmp
             }
         }
 
+        /// <summary>将标签文本转换为 SNMP SET 请求所需的值。 Converts tag text to the value required for an SNMP SET request.</summary>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="valueText">待写入值的文本表示。 Text representation of the value to write.</param>
         public static ISnmpData Encode(PlcDataType dataType, string valueText)
         {
             string text = valueText ?? string.Empty;

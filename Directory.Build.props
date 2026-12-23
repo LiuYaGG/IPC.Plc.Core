@@ -3,7 +3,9 @@
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <Version>1.0.2</Version>
+    <Version>1.0.3</Version>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <PackageReleaseNotes>新增中英文 XML API 文档和 IntelliSense 提示。增加数组局部写入、原始值写入、字节读写及桌面工程配置映射，扩展 PLC 驱动和 OPC UA 兼容性。未收到写入确认时 Success=false，Outcome=Unknown，请勿自动重试。</PackageReleaseNotes>
     <Authors>IPC</Authors>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
     <Deterministic>true</Deterministic>

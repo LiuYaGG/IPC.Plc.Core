@@ -30,8 +30,11 @@ namespace IPC.Plc.Communication.Core
     
     
     
+    /// <summary>提供不受区域设置影响的 PLC 值文本格式。 Formats PLC values using the invariant culture.</summary>
     public static class PlcValueFormatter
     {
+        /// <summary>将标量或数组转换成文本，数组元素用逗号和空格分隔，空值转为空字符串。 Formats scalars or arrays, separating elements with a comma and space and returning an empty string for null.</summary>
+        /// <param name="value">待格式化的标量或数组。 Scalar or array to format.</param>
         public static string Format(object? value)
         {
             if (value == null)

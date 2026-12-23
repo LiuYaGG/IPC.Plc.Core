@@ -6,8 +6,16 @@ using IPC.Runtime.Engine;
 namespace IPC.Runtime.Configuration;
 
 // Positions are comparable only within the same device and area. End is exclusive.
+/// <summary>标签在设备地址区内占用的半开区间，仅同设备同区域可比较。 Half-open range occupied by a tag. Compare only within the same device and address area.</summary>
+/// <param name="Area">协议地址区域标识。 Protocol address area identifier.</param>
+/// <param name="Start">占用区间起点，包含该位置。 First occupied position, inclusive.</param>
+/// <param name="End">占用区间终点，不包含该位置。 First position past the occupied range, exclusive.</param>
+/// <param name="ReadOnly">该地址区域是否只读。 Whether the address area is read-only.</param>
 public sealed record TagAddressFootprint(string Area, long Start, long End, bool ReadOnly)
 {
+    /// <summary>计算受支持地址的占用范围，无法确定时返回空引用。 Calculates the occupied range for supported addresses, returning null if unavailable.</summary>
+    /// <param name="device">标签所属设备的配置。 Configuration of the device owning the tag.</param>
+    /// <param name="tag">标签配置。 Tag configuration.</param>
     public static TagAddressFootprint? Inspect(DeviceConfig device, TagConfig tag)
     {
         var type = tag.DataType;
@@ -20,6 +28,7 @@ public sealed record TagAddressFootprint(string Area, long Start, long End, bool
         if (device.Protocol is PlcProtocol.ModbusTcp or PlcProtocol.ModbusUdp or PlcProtocol.ModbusAscii or PlcProtocol.ModbusRtu)
         {
             var first = ModbusAddress.Parse(address, type);
+            first.ValidateRange(type, count, tag.ElementOffset);
             if (first.IsBitArea)
             {
                 if (!ModbusDataCodec.IsBitType(type)) throw new FormatException("线圈和离散输入只支持位类型。");
@@ -32,7 +41,7 @@ public sealed record TagAddressFootprint(string Area, long Start, long End, bool
             if (bits)
                 return Modbus((long)first.Address * 16 + Math.Max(0, first.BitIndex) + (array ? tag.ElementOffset : 0), count, 65536L * 16);
             long word = (long)first.Address + (array ? ModbusDataCodec.GetRegisterOffset(type, tag.ElementOffset) : 0);
-            return Modbus(word * 16, ModbusDataCodec.GetRegisterCount(type, count) * 16L, 65536L * 16);
+            return Modbus(word * 16, ModbusDataCodec.GetRegisterCount(type, count, tag.ElementOffset) * 16L, 65536L * 16);
 
             TagAddressFootprint Modbus(long start, long length, long limit)
             {

@@ -3,6 +3,7 @@ using IPC.Plc.Communication.Core;
 
 namespace IPC.Runtime.Configuration;
 
+/// <summary>比较设备配置以决定更新时能否沿用运行状态。 Compares device configurations to determine whether runtime state can be reused.</summary>
 public static class DeviceConfigComparer
 {
     private static readonly JsonSerializerOptions JsonOptions = new JsonSerializerOptions
@@ -10,6 +11,9 @@ public static class DeviceConfigComparer
         WriteIndented = false
     };
 
+    /// <summary>比较两个配置的设备更新指纹。 Compares the device update fingerprints of two configurations.</summary>
+    /// <param name="current">当前设备配置。 Current device configuration.</param>
+    /// <param name="input">待比较的设备配置。 Device configuration to compare.</param>
     public static bool IsSameDeviceUpdate(DeviceConfig? current, DeviceConfig? input)
     {
         if (current == null || input == null)
@@ -20,6 +24,9 @@ public static class DeviceConfigComparer
         return string.Equals(currentFingerprint, inputFingerprint, StringComparison.Ordinal);
     }
 
+    /// <summary>检查设备标识及影响运行状态的设置是否一致，包括启用状态。 Checks the device ID and runtime settings, including the enabled flag, for compatibility.</summary>
+    /// <param name="previous">前一份配置或快照。 Previous configuration or snapshot.</param>
+    /// <param name="current">当前设备配置。 Current device configuration.</param>
     public static bool CanReuseRuntimeState(DeviceConfig? previous, DeviceConfig? current)
     {
         if (previous == null || current == null)
@@ -34,6 +41,9 @@ public static class DeviceConfigComparer
             StringComparison.Ordinal);
     }
 
+    /// <summary>检查启用状态切换后其余运行设置是否仍允许复用。 Checks whether runtime state can be reused after toggling the enabled flag.</summary>
+    /// <param name="previous">前一份配置或快照。 Previous configuration or snapshot.</param>
+    /// <param name="current">当前设备配置。 Current device configuration.</param>
     public static bool CanReuseRuntimeStateForEnabledChange(DeviceConfig? previous, DeviceConfig? current)
     {
         if (previous == null || current == null)
@@ -114,6 +124,8 @@ public static class DeviceConfigComparer
             OpcUaSecurityPolicy = source.OpcUaSecurityPolicy ?? "None",
             OpcUaMessageSecurityMode = source.OpcUaMessageSecurityMode ?? "None",
             OpcUaAutoTrustServerCertificate = source.OpcUaAutoTrustServerCertificate,
+            OpcUaScalarStrings = source.OpcUaScalarStrings,
+            OpcUaDesktopCertificateStore = source.OpcUaDesktopCertificateStore ?? string.Empty,
             OpcUaQueueSize = source.OpcUaQueueSize,
             OpcDaServerProgId = source.OpcDaServerProgId ?? string.Empty,
             OpcDaGroupName = source.OpcDaGroupName ?? string.Empty,

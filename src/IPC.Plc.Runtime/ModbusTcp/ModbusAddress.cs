@@ -32,15 +32,19 @@ namespace IPC.Plc.Communication.ModbusTcp
     
     internal sealed class ModbusAddress
     {
-        public ModbusAddress(ModbusArea area, int address, int bitIndex)
+        public ModbusAddress(ModbusArea area, int address, int bitIndex, int maximum = ushort.MaxValue)
         {
             if ((uint)address > ushort.MaxValue)
                 throw new ArgumentOutOfRangeException(nameof(address), "Modbus 地址超出 0 到 65535 的范围。");
+            if (address > maximum)
+                throw new ArgumentOutOfRangeException(nameof(address), "Modbus 地址超过当前设备区间。");
+            MaximumAddress = maximum;
             Area = area;
             Address = address;
             BitIndex = bitIndex;
         }
 
+        public int MaximumAddress { get; }
         public ModbusArea Area { get; private set; }
         public int Address { get; private set; }
         public int BitIndex { get; private set; }
@@ -63,15 +67,44 @@ namespace IPC.Plc.Communication.ModbusTcp
         public ModbusAddress OffsetBits(int bitOffset)
         {
             if (IsBitArea)
-                return new ModbusAddress(Area, checked(Address + bitOffset), -1);
+                return new ModbusAddress(Area, checked(Address + bitOffset), -1, MaximumAddress);
 
             int absoluteBit = checked((HasBitIndex ? BitIndex : 0) + bitOffset);
-            return new ModbusAddress(Area, Address + absoluteBit / 16, absoluteBit % 16);
+            return new ModbusAddress(Area, Address + absoluteBit / 16, absoluteBit % 16, MaximumAddress);
         }
 
         public ModbusAddress OffsetRegisters(int registerOffset)
         {
-            return new ModbusAddress(Area, checked(Address + registerOffset), BitIndex);
+            return new ModbusAddress(Area, checked(Address + registerOffset), BitIndex, MaximumAddress);
+        }
+
+        public void ValidateRange(PlcDataType dataType, int count, int elementOffset)
+        {
+            if (count <= 0 || elementOffset < 0)
+                throw new ArgumentOutOfRangeException(nameof(count), "元素数量或偏移无效。");
+            bool array = PlcDataTypeHelper.IsArray(dataType);
+            if (dataType == PlcDataType.Byte && (elementOffset != 0 || count != 1))
+                throw new ArgumentException("Byte 只支持一个字节，指定偏移请使用 ByteArray。");
+            long last;
+            if (IsBitArea)
+            {
+                if (!ModbusDataCodec.IsBitType(dataType))
+                    throw new FormatException("线圈和离散输入只支持位类型。");
+                last = (long)Address + (array ? (long)elementOffset + count - 1 : 0);
+            }
+            else if (dataType == PlcDataType.BoolArray || HasBitIndex)
+            {
+                last = Address + (Math.Max(BitIndex, 0) + (array ? (long)elementOffset + count - 1 : 0)) / 16;
+            }
+            else
+            {
+                if (ModbusDataCodec.IsBitOnlyType(dataType))
+                    throw new FormatException("此类型需要位区域地址。");
+                last = (long)Address + ModbusDataCodec.GetRegisterOffset(dataType, elementOffset)
+                    + ModbusDataCodec.GetRegisterCount(dataType, array || dataType == PlcDataType.String ? count : 1, elementOffset) - 1;
+            }
+            if (last > MaximumAddress)
+                throw new FormatException("Modbus 数据范围超出当前地址区间。");
         }
 
         public static ModbusAddress Parse(string text, PlcDataType dataType)
@@ -80,6 +113,8 @@ namespace IPC.Plc.Communication.ModbusTcp
                 throw new FormatException("Modbus 地址不能为空。");
 
             string value = text.Trim().ToUpperInvariant();
+            if (value.IndexOf(':') >= 0)
+                return ModbusNativeAddress.Parse(value, dataType);
             int bitIndex = -1;
             int dot = value.LastIndexOf('.');
             if (dot >= 0)

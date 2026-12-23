@@ -47,6 +47,7 @@ namespace IPC.Plc.Communication.OmronFins
             switch (GetScalarType(dataType))
             {
                 case PlcDataType.Bool:
+                case PlcDataType.Byte:
                 case PlcDataType.Int16:
                 case PlcDataType.UInt16:
                 case PlcDataType.Int32:
@@ -58,7 +59,7 @@ namespace IPC.Plc.Communication.OmronFins
                 case PlcDataType.String:
                     return;
                 default:
-                    throw new NotSupportedException("FINS 不支持数据类型 " + dataType + "，请使用 Bool、16/32/64 位数值、相应数组或字符串。");
+                    throw new NotSupportedException("FINS 不支持数据类型 " + dataType + "，请使用 Bool、Byte、16/32/64 位数值、相应数组或字符串。");
             }
         }
 
@@ -73,6 +74,8 @@ namespace IPC.Plc.Communication.OmronFins
             {
                 case PlcDataType.BoolArray:
                     return PlcDataType.Bool;
+                case PlcDataType.ByteArray:
+                    return PlcDataType.Byte;
                 case PlcDataType.Int16Array:
                     return PlcDataType.Int16;
                 case PlcDataType.UInt16Array:
@@ -94,8 +97,10 @@ namespace IPC.Plc.Communication.OmronFins
             }
         }
 
-        public static int GetWordCount(PlcDataType dataType, int elementCount)
+        public static int GetWordCount(PlcDataType dataType, int elementCount, int elementOffset = 0)
         {
+            if (PlcWordBytes.IsByteType(dataType))
+                return PlcWordBytes.WordCount(elementCount, elementOffset);
             if (dataType == PlcDataType.String)
                 return (int)((GetStringByteCount(elementCount) + 1L) / 2);
 
@@ -116,11 +121,15 @@ namespace IPC.Plc.Communication.OmronFins
             EnsureSupportedType(dataType, elementOffset);
             if (!PlcDataTypeHelper.IsArray(dataType))
                 return 0;
+            if (dataType == PlcDataType.ByteArray)
+                return elementOffset / 2;
             return GetWordCount(GetScalarType(dataType), elementOffset);
         }
 
-        public static object DecodeWords(PlcDataType dataType, byte[] data, int count, FinsDataFormat dataFormat)
+        public static object DecodeWords(PlcDataType dataType, byte[] data, int count, FinsDataFormat dataFormat, int elementOffset = 0, Encoding? stringEncoding = null)
         {
+            if (PlcWordBytes.IsByteType(dataType))
+                return PlcWordBytes.Decode(dataType, data, count, elementOffset);
             switch (dataType)
             {
                 case PlcDataType.Int16:
@@ -148,7 +157,7 @@ namespace IPC.Plc.Communication.OmronFins
                     Require(data, 8);
                     return ReadDouble(GetElementBytes(data, 0, 8, dataFormat), 0);
                 case PlcDataType.String:
-                    return DecodeString(data, count);
+                    return PlcStringEncoding.DecodeRegisterString(data, GetStringByteCount(count), stringEncoding ?? Encoding.ASCII);
                 case PlcDataType.Int16Array:
                     return DecodeArray<short>(data, count, 2, delegate(byte[] b, int o) { return (short)ReadUInt16(b, o, dataFormat); });
                 case PlcDataType.UInt16Array:
@@ -192,6 +201,8 @@ namespace IPC.Plc.Communication.OmronFins
 
         public static byte[] EncodeWords(PlcDataType dataType, string text, FinsDataFormat dataFormat)
         {
+            if (PlcWordBytes.IsByteType(dataType))
+                return PlcWordBytes.Encode(dataType, SplitValues(text));
             switch (dataType)
             {
                 case PlcDataType.Int16:
@@ -288,16 +299,6 @@ namespace IPC.Plc.Communication.OmronFins
                 result[target + 1] = bytes[source + (swapBytes ? 0 : 1)];
             }
             return result;
-        }
-
-        private static string DecodeString(byte[] data, int maxBytes)
-        {
-            int limit = GetStringByteCount(maxBytes);
-            Require(data, limit);
-            int length = 0;
-            while (length < limit && data[length] != 0)
-                length++;
-            return Encoding.ASCII.GetString(data, 0, length);
         }
 
         private static int GetStringByteCount(int requestedLength)

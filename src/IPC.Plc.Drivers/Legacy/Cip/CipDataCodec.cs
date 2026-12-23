@@ -38,8 +38,14 @@ namespace IPC.Plc.Communication.Cip
     
     
     
+    /// <summary>对 CIP 符号标签的值进行编码、解码和格式化。 Encodes, decodes and formats CIP symbolic tag values.</summary>
     public static class CipDataCodec
     {
+        /// <summary>校验响应中的 CIP 类型码并按请求类型解码数据。 Checks the response CIP type code and decodes the data as the requested type.</summary>
+        /// <param name="requestedType">请求的 PLC 数据类型。 Requested PLC data type.</param>
+        /// <param name="actualType">设备返回的 CIP 类型码。 CIP type code returned by the device.</param>
+        /// <param name="data">要解码的原始数据。 Raw data to decode.</param>
+        /// <param name="count">要解码的元素数。 Number of elements to decode.</param>
         public static object Decode(PlcDataType requestedType, ushort actualType, byte[] data, int count)
         {
             ValidateActualType(requestedType, actualType);
@@ -136,6 +142,9 @@ namespace IPC.Plc.Communication.Cip
                     "，PLC返回" + CipTypeCodes.ToName(actualType) + "。");
         }
 
+        /// <summary>将标签文本编码为指定 CIP 类型对应的字节序列。 Encodes tag text as bytes of the specified CIP type.</summary>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="text">待编码的文本。 Text to encode.</param>
         public static byte[] Encode(PlcDataType dataType, string text)
         {
             switch (dataType)
@@ -197,6 +206,10 @@ namespace IPC.Plc.Communication.Cip
             }
         }
 
+        /// <summary>标量返回 1，数组按写入文本中的元素数或指定读取数量计算。 Returns one for a scalar. For arrays, uses the number of values in the write text or the requested read count.</summary>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="writeText">可选的数组写入文本。 Optional array write text.</param>
+        /// <param name="readCount">未提供写入文本时使用的数组读取数量。 Array read count used when write text is absent.</param>
         public static int GetElementCount(PlcDataType dataType, string writeText, int readCount)
         {
             if (!PlcDataTypeHelper.IsArray(dataType))
@@ -206,6 +219,8 @@ namespace IPC.Plc.Communication.Cip
             return readCount;
         }
 
+        /// <summary>按固定区域性格式化数值，数组元素以逗号分隔。 Formats values using the invariant culture and separates array elements with commas.</summary>
+        /// <param name="value">待格式化的标量或数组。 Scalar or array to format.</param>
         public static string FormatValue(object value)
         {
             Array array = value as Array;
@@ -236,6 +251,8 @@ namespace IPC.Plc.Communication.Cip
             return Encoding.ASCII.GetString(data, 4, length);
         }
 
+        /// <summary>用两字节长度前缀和 Latin-1 文本编码标准 CIP STRING，并补齐到偶数字节。 Encodes a standard CIP STRING with a two-byte length, Latin-1 data and even-byte padding.</summary>
+        /// <param name="text">待编码的文本。 Text to encode.</param>
         public static byte[] EncodeStandardCipString(string text)
         {
             byte[] bytes = Encoding.Latin1.GetBytes(text ?? string.Empty);

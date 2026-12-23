@@ -5,6 +5,7 @@ using IPC.Plc.Communication.Core;
 
 namespace IPC.Plc.Drivers.Native.Xinje;
 
+/// <summary>XINJE XD/XL Internal TCP (24-bit) 协议驱动，提供客户端工厂和标签校验。 Driver for XINJE XD/XL Internal TCP (24-bit) with client creation and tag validation.</summary>
 public sealed class XinjeExtendedDriver() : NativeBlockDriver("native.xinje-internal", "XINJE XD/XL Internal TCP (24-bit)", 502, true, 255)
 {
     internal static readonly Dictionary<string, byte> Areas = new(StringComparer.Ordinal)
@@ -14,7 +15,11 @@ public sealed class XinjeExtendedDriver() : NativeBlockDriver("native.xinje-inte
         ["D"]=128, ["TD"]=129, ["CD"]=130, ["SD"]=131, ["ETD"]=133, ["ID"]=134, ["QD"]=135,
         ["HD"]=136, ["HTD"]=137, ["HCD"]=138, ["HSCD"]=139, ["HSD"]=140, ["FD"]=141, ["SFD"]=142
     };
+    /// <summary>为指定设备构造网络客户端。 Creates a network client for the specified device.</summary>
+    /// <param name="options">设备连接参数。 Device connection settings.</param>
+    /// <returns>使用指定配置的新客户端。 A new client configured with the supplied settings.</returns>
     protected override NativeTcpClient CreateTcpClient(PlcConnectionOptions options) => new XinjeExtendedClient(options);
+    /// <summary>获取用于筛选各类型地址示例的候选地址。 Gets candidate addresses used to select examples for each data type.</summary>
     protected override string[] AddressExamples => ["D100", "M100"];
     private protected override NativeReadRange Parse(string address, PlcDataType type, int count, int offset) => Address(address,type,count,offset);
     internal static NativeReadRange Address(string address, PlcDataType type, int count, int offset)

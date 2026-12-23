@@ -141,24 +141,29 @@ namespace IPC.Runtime.Engine
         private Timer? _timer;
         private int _isScheduling;
         private long _lastSchedulerTick;
+        /// <summary>最近一次调度的 Stopwatch 计数器时间戳。 Stopwatch counter timestamp of the latest scheduler tick.</summary>
         public long LastSchedulerTick => Interlocked.Read(ref _lastSchedulerTick);
         private readonly IPlcWriteAttemptAuthorizer? _writeAuthority;
         private int _runtimeGeneration;
         private volatile bool _disposed;
 
+        /// <summary>使用默认调度选项创建尚未启动的采集引擎。 Creates a stopped acquisition engine with default scheduling options.</summary>
         public RuntimeEngine()
             : this(new RuntimeSchedulerOptions(), null)
         {
         }
 
+        /// <summary>使用指定的调度选项创建采集引擎。 Creates an acquisition engine with the supplied scheduling options.</summary>
+        /// <param name="schedulerOptions">轮询、并发及故障恢复参数。 Polling, concurrency and recovery options.</param>
         public RuntimeEngine(RuntimeSchedulerOptions schedulerOptions)
             : this(schedulerOptions, null)
         {
         }
 
-        /// <summary>
-        /// 创建运行时并注入可选的值处理脚本执行边界。
-        /// </summary>
+        /// <summary>创建采集引擎并允许注入脚本执行器和写入授权服务。 Creates an acquisition engine with optional script execution and write authorization services.</summary>
+        /// <param name="schedulerOptions">轮询、并发及故障恢复参数。 Polling, concurrency and recovery options.</param>
+        /// <param name="valueTransformScripts">可选的值处理脚本执行器。 Optional value transformation runtime.</param>
+        /// <param name="writeAuthority">可选的写入授权服务。 Optional write authorization service.</param>
         public RuntimeEngine(
             RuntimeSchedulerOptions schedulerOptions,
             IValueTransformScriptRuntime? valueTransformScripts, IPlcWriteAttemptAuthorizer? writeAuthority = null)
@@ -224,16 +229,21 @@ namespace IPC.Runtime.Engine
             StartTagValueChangedDispatcher();
         }
 
+        /// <summary>标签值或质量等关键状态发生变化时触发。 Raised when the value, quality or another tracked tag state changes.</summary>
         public event EventHandler<TagValueChangedEventArgs>? TagValueChanged;
+        /// <summary>发布采样快照时触发，即使数值未变化也可收到。 Raised on a published sample even when the value is unchanged.</summary>
         public event EventHandler<TagValueChangedEventArgs>? TagValueSampled;
         internal event Action<TagValueSnapshot>? AlarmSampleCommitted;
+        /// <summary>标签诊断状态或恢复探测计划变化时触发。 Raised when tag diagnostics or the recovery probe schedule changes.</summary>
         public event EventHandler<TagValueChangedEventArgs>? TagDiagnosticsChanged;
 
+        /// <summary>采集服务是否正在运行。 Whether the acquisition service is running.</summary>
         public bool IsRunning
         {
             get { return _timer != null; }
         }
 
+        /// <summary>全局可同时轮询的设备数量上限。 Global limit on simultaneous device polls.</summary>
         public int MaxConcurrentDevicePolls
         {
             get { return _maxConcurrentDevicePolls; }
@@ -265,16 +275,25 @@ namespace IPC.Runtime.Engine
             }
         }
 
+        /// <summary>使用四段标识查找缓存，命中时输出快照并返回真。 Looks up a cached snapshot by its four IDs and returns true on a match.</summary>
+        /// <param name="channelId">通道标识。 Channel ID.</param>
+        /// <param name="deviceId">设备标识。 Device ID.</param>
+        /// <param name="groupId">分组标识，直属标签传空字符串。 Group ID, empty for direct tags.</param>
+        /// <param name="tagId">标签标识。 Tag ID.</param>
+        /// <param name="snapshot">与本次操作相关的标签快照。 Tag snapshot for the operation.</param>
         public bool TryGetSnapshotById(string channelId, string deviceId, string groupId, string tagId, out TagValueSnapshot? snapshot)
         {
             return _snapshotStore.TryGetById(_snapshotsByPath, channelId, deviceId, groupId, tagId, out snapshot);
         }
 
+        /// <summary>获取当前缓存中的标签快照列表。 Returns the current cached tag snapshots.</summary>
         public IList<TagValueSnapshot> GetSnapshots()
         {
             return _snapshotStore.GetAll(_snapshotsByPath);
         }
 
+        /// <summary>为尚未收到新数据的标签恢复持久化快照，不覆盖已更新的状态。 Restores persisted snapshots for unsampled tags without replacing newer runtime state.</summary>
+        /// <param name="snapshots">要恢复的持久化快照。 Persisted snapshots to restore.</param>
         public void RestoreSnapshots(IList<TagValueSnapshot> snapshots)
         {
             if (snapshots == null || snapshots.Count == 0)
@@ -303,6 +322,7 @@ namespace IPC.Runtime.Engine
             }
         }
 
+        /// <summary>获取设备连接、轮询、故障隔离及重连状态。 Returns device connection, polling, isolation and reconnection status.</summary>
         public IList<DeviceRuntimeStatus> GetDeviceStatuses()
         {
             List<DeviceRuntimeStatus> statuses = new List<DeviceRuntimeStatus>();
@@ -337,6 +357,7 @@ namespace IPC.Runtime.Engine
             return statuses;
         }
 
+        /// <summary>获取调度队列、超时、延迟及健康状态的快照。 Returns a snapshot of queue, timeout, latency and scheduler health metrics.</summary>
         public RuntimeSchedulerStatus GetSchedulerStatus()
         {
             RuntimePollingQueueStatus queueStatus;
@@ -423,6 +444,8 @@ namespace IPC.Runtime.Engine
             return status;
         }
 
+        /// <summary>获取最近的运行错误，按时间倒序排列。 Returns recent runtime errors, newest first.</summary>
+        /// <param name="maxCount">最多返回的记录数。 Maximum number of records to return.</param>
         public IList<RuntimeErrorDetail> GetRecentErrors(int maxCount)
         {
             int take = maxCount <= 0 ? 20 : maxCount;
@@ -550,12 +573,20 @@ namespace IPC.Runtime.Engine
             return errors;
         }
 
+        /// <summary>按标识或名称读取单标签缓存，不触发设备通信。 Reads one cached tag by ID or name without device I/O.</summary>
+        /// <param name="request">目标标签及相关请求参数。 Target tag and request settings.</param>
         public ReadTagResponse ReadCached(ReadTagRequest request)
         {
             if (request == null)
                 throw new ArgumentNullException("request");
 
             TagValueSnapshot? snapshot;
+            if (string.IsNullOrWhiteSpace(request.ChannelId) && string.IsNullOrWhiteSpace(request.DeviceId) &&
+                string.IsNullOrWhiteSpace(request.GroupId) && string.IsNullOrWhiteSpace(request.TagId) &&
+                TryFindTagByName(request, out var device, out var group, out var tag) && device != null && tag != null &&
+                TryGetSnapshotById(device.ChannelId, device.Id, group?.Id ?? "", tag.Id, out snapshot) && snapshot != null)
+                return ReadTagResponse.FromSnapshot(snapshot);
+
             if (!TryGetSnapshotById(request.ChannelId, request.DeviceId, request.GroupId, request.TagId, out snapshot) || snapshot == null)
             {
                 return new ReadTagResponse
@@ -576,6 +607,8 @@ namespace IPC.Runtime.Engine
             return ReadTagResponse.FromSnapshot(snapshot);
         }
 
+        /// <summary>按请求顺序批量查询缓存并保留逐项错误。 Queries cached paths in request order and preserves individual errors.</summary>
+        /// <param name="request">目标标签及相关请求参数。 Target tag and request settings.</param>
         public ReadTagsResponse ReadCached(ReadTagsRequest request)
         {
             if (request == null)
@@ -615,6 +648,8 @@ namespace IPC.Runtime.Engine
             return response;
         }
 
+        /// <summary>根据路径从缓存查询直属标签、分组或组内标签。 Queries a direct tag, a group or a grouped tag from the cache by path.</summary>
+        /// <param name="request">目标标签及相关请求参数。 Target tag and request settings.</param>
         public ReadTagsResponse QueryCached(ReadTagRequest request)
         {
             if (request == null)
@@ -624,6 +659,9 @@ namespace IPC.Runtime.Engine
             bool hasDevice = !string.IsNullOrWhiteSpace(request.DeviceId);
             bool hasGroup = !string.IsNullOrWhiteSpace(request.GroupId);
             bool hasTag = !string.IsNullOrWhiteSpace(request.TagId);
+
+            if (!hasChannel && !hasDevice && !hasGroup && !hasTag && !string.IsNullOrWhiteSpace(request.TagName))
+                return CreateResponseList(ReadCached(request));
 
             if (!hasChannel || !hasDevice)
                 return CreateErrorResponseList(request.ChannelId, request.DeviceId, request.GroupId, request.TagId, "ChannelId and DeviceId are required.");
@@ -640,6 +678,10 @@ namespace IPC.Runtime.Engine
             return CreateErrorResponseList(request.ChannelId, request.DeviceId, request.GroupId, request.TagId, "GroupId or TagId is required.");
         }
 
+        /// <summary>在设备直属标签中按标识查询缓存。 Looks up a cached ungrouped tag directly under a device.</summary>
+        /// <param name="channelId">通道标识。 Channel ID.</param>
+        /// <param name="deviceId">设备标识。 Device ID.</param>
+        /// <param name="tagId">标签标识。 Tag ID.</param>
         public ReadTagsResponse ReadTagByDeviceCached(string channelId, string deviceId, string tagId)
         {
             if (TryGetSnapshotById(channelId, deviceId, string.Empty, tagId, out TagValueSnapshot? snapshot) && snapshot != null)
@@ -648,6 +690,10 @@ namespace IPC.Runtime.Engine
             return CreateErrorResponseList(channelId, deviceId, string.Empty, tagId, "Device-level tag was not found under the device.");
         }
 
+        /// <summary>返回指定分组下的标签缓存结果。 Returns cached results for tags belonging to the specified group.</summary>
+        /// <param name="channelId">通道标识。 Channel ID.</param>
+        /// <param name="deviceId">设备标识。 Device ID.</param>
+        /// <param name="groupId">分组标识，直属标签传空字符串。 Group ID, empty for direct tags.</param>
         public ReadTagsResponse ReadGroupCached(string channelId, string deviceId, string groupId)
         {
             ReadTagsResponse response = new ReadTagsResponse();
@@ -1730,7 +1776,7 @@ namespace IPC.Runtime.Engine
                              !string.IsNullOrWhiteSpace(request.DeviceId) &&
                              !string.IsNullOrWhiteSpace(request.TagId);
             if (!hasIdPath)
-                return TryFindWritableTagByName(request, out device, out group, out tag);
+                return TryFindTagByName(request, out device, out group, out tag);
 
             ProjectConfig? config;
             lock (_syncRoot)
@@ -1793,7 +1839,7 @@ namespace IPC.Runtime.Engine
             return false;
         }
 
-        private bool TryFindWritableTagByName(WriteTagRequest request, out DeviceConfig? device, out GroupConfig? group, out TagConfig? tag)
+        private bool TryFindTagByName(TagPathDto request, out DeviceConfig? device, out GroupConfig? group, out TagConfig? tag)
         {
             device = null;
             group = null;
@@ -1895,7 +1941,7 @@ namespace IPC.Runtime.Engine
 
         /// <summary>
         /// 判断标签是否应交给设备驱动采集，虚拟标签由独立的模型运行服务计算。
-        /// </summary>
+        /// Tests whether the driver should read this tag. Virtual tags use a separate model service.</summary>
         private static bool CanDeviceRead(TagConfig tag)
         {
             return tag != null && !tag.IsVirtual && CanRead(tag);
@@ -1906,9 +1952,8 @@ namespace IPC.Runtime.Engine
             return tag != null && !tag.IsVirtual && tag.AccessMode != TagAccessMode.ReadOnly;
         }
 
-        /// <summary>
-        /// 将异步模型推理结果写入统一快照存储并触发历史、MQTT、规则和前端事件。
-        /// </summary>
+        /// <summary>将虚拟标签的计算结果发布到快照缓存并通知订阅者。 Publishes a computed virtual value to the snapshot cache and notifies subscribers.</summary>
+        /// <param name="snapshot">与本次操作相关的标签快照。 Tag snapshot for the operation.</param>
         public void PublishVirtualSnapshot(TagValueSnapshot snapshot)
         {
             if (snapshot == null || string.IsNullOrWhiteSpace(snapshot.TagId) || !IsRunning)
@@ -2387,7 +2432,7 @@ namespace IPC.Runtime.Engine
 
         /// <summary>
         /// 在内置清洗后执行标签配置的值处理脚本，并按失败策略更新质量和值。
-        /// </summary>
+        /// Runs the script after built-in cleaning and applies its failure policy to the value and quality.</summary>
         private void ApplyValueTransformCleaning(
             TagValueSnapshot snapshot,
             TagConfig tag,
@@ -2486,7 +2531,7 @@ namespace IPC.Runtime.Engine
 
         /// <summary>
         /// 在保留已有清洗记录的同时追加脚本处理结果。
-        /// </summary>
+        /// Appends the script outcome without overwriting existing cleaning details.</summary>
         private static void AppendCleaningMark(TagValueSnapshot snapshot, string action, string message)
         {
             snapshot.CleaningApplied = true;
@@ -2500,7 +2545,7 @@ namespace IPC.Runtime.Engine
 
         /// <summary>
         /// 将协议专用布尔类型转换为脚本运行时可识别的通用类型名称。
-        /// </summary>
+        /// Maps protocol-specific Boolean types to names recognized by the script runtime.</summary>
         private static string NormalizeValueScriptDataType(string dataType)
         {
             if (string.Equals(dataType, "Coil", StringComparison.OrdinalIgnoreCase) ||
@@ -2828,11 +2873,11 @@ namespace IPC.Runtime.Engine
             DeviceRuntimeState deviceState,
             TagConfig tag,
             string valueText,
+            int elementOffset,
             CancellationToken cancellationToken,
             PlcWriteDelivery delivery, Action? beforeDispatch = null, PlcHaWrite? writeFrame = null)
         {
             DeviceConfig device = deviceState.Config;
-            int elementOffset = Math.Max(0, tag.ElementOffset);
             if (tag.DataType == PlcDataType.String)
             {
                 if (client is IPlcStringWriter stringWriter)
@@ -4147,6 +4192,14 @@ namespace IPC.Runtime.Engine
 
         private static string BuildWriteValueText(WriteTagRequest request, TagConfig tag)
         {
+            if (request.RawValueText != null)
+            {
+                if (!IsNumericWriteDataType(tag.DataType) || string.IsNullOrWhiteSpace(request.RawValueText))
+                    throw new ArgumentException("RawValueText 只支持非空数值及数值数组。");
+                if (!string.IsNullOrEmpty(request.ValueText) || request.Value is not (null or ""))
+                    throw new ArgumentException("原始值和工程值不能同时指定。");
+                return request.RawValueText;
+            }
             if (PlcTemporal.IsTemporal(tag.DataType))
                 return PlcTemporal.FormatInput(tag.DataType,
                     string.IsNullOrWhiteSpace(request.ValueText) ? request.Value : request.ValueText);
@@ -4159,31 +4212,47 @@ namespace IPC.Runtime.Engine
             if (value == null)
                 throw new ArgumentException("请输入写入值。");
 
-            object? rawValue = TagValueScaler.Unscale(value, tag.Scaling);
-            return FormatWriteValue(rawValue);
+            return UnscaleWriteValueText(FormatWriteValue(value), tag);
         }
 
         private static string UnscaleWriteValueText(string valueText, TagConfig tag)
         {
-            if (tag.Scaling == null || !tag.Scaling.Enabled || !IsNumericWriteDataType(tag.DataType))
+            var scaling = tag.Scaling;
+            if (scaling == null || !scaling.Enabled || !IsNumericWriteDataType(tag.DataType))
                 return valueText;
+            if (scaling.Multiplier == 0 || double.IsInfinity(scaling.Multiplier) || double.IsNaN(scaling.Multiplier) ||
+                double.IsInfinity(scaling.Offset) || double.IsNaN(scaling.Offset))
+                throw new ArgumentException("缩放系数必须为非零有限数，偏移量必须为有限数。");
 
-            if (!PlcDataTypeHelper.IsArray(tag.DataType))
-            {
-                if (!double.TryParse(valueText.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double engineeringValue))
-                    return valueText;
-                return FormatWriteValue(TagValueScaler.Unscale(engineeringValue, tag.Scaling));
-            }
-
-            string[] values = SplitWriteValues(valueText);
-            double[] engineeringValues = new double[values.Length];
+            // Normalize JSON arrays before converting values, or a JSON payload can bypass scaling.
+            var type = tag.DataType;
+            bool array = PlcDataTypeHelper.IsArray(type);
+            string[] values = array ? SplitWriteValues(NormalizeWriteInput(type, valueText)) : new[] { valueText };
+            bool floating = type is PlcDataType.Float or PlcDataType.FloatArray or PlcDataType.Double or PlcDataType.DoubleArray;
             for (int i = 0; i < values.Length; i++)
             {
-                if (!double.TryParse(values[i], NumberStyles.Float, CultureInfo.InvariantCulture, out engineeringValues[i]))
-                    return valueText;
+                if (!floating)
+                {
+                    // Decimal inversion avoids rounding 0.3 / 0.1 to 2.9999999999999996.
+                    decimal multiplier = (decimal)scaling.Multiplier;
+                    if (multiplier == 0) throw new ArgumentException("整数标签缩放系数过小。");
+                    decimal engineering = decimal.Parse(values[i], NumberStyles.Float, CultureInfo.InvariantCulture);
+                    decimal raw = (engineering - (decimal)scaling.Offset) / multiplier;
+                    if (raw != decimal.Truncate(raw))
+                        throw new ArgumentException("工程值反算后不是整数，已取消写入。");
+                    values[i] = raw.ToString("0", CultureInfo.InvariantCulture);
+                }
+                else
+                {
+                    double engineering = double.Parse(values[i], NumberStyles.Float, CultureInfo.InvariantCulture);
+                    double raw = (engineering - scaling.Offset) / scaling.Multiplier;
+                    if (double.IsInfinity(raw) || double.IsNaN(raw) ||
+                        (type is PlcDataType.Float or PlcDataType.FloatArray && Math.Abs(raw) > float.MaxValue))
+                        throw new ArgumentException("工程值反算后超出浮点数范围。");
+                    values[i] = raw.ToString("R", CultureInfo.InvariantCulture);
+                }
             }
-
-            return FormatWriteValue(TagValueScaler.Unscale(engineeringValues, tag.Scaling));
+            return string.Join(",", values);
         }
 
         private static bool IsNumericWriteDataType(PlcDataType dataType)
@@ -4240,6 +4309,11 @@ namespace IPC.Runtime.Engine
             return value.ToString() ?? string.Empty;
         }
 
+        /// <summary>检查写入文本的类型及元素数量，失败时输出原因。字符串容量由驱动校验。 Checks write text and element count and reports validation errors. Drivers validate string capacity.</summary>
+        /// <param name="dataType">目标标签的数据类型。 Destination tag data type.</param>
+        /// <param name="valueText">要校验的写入文本。 Write text to validate.</param>
+        /// <param name="elementCount">目标标签配置的元素数量。 Configured element count for the destination.</param>
+        /// <param name="errorMessage">校验失败时输出的错误说明。 Error details on validation failure.</param>
         public static bool TryValidateWriteValue(PlcDataType dataType, string valueText, int elementCount, out string errorMessage)
         {
             errorMessage = string.Empty;

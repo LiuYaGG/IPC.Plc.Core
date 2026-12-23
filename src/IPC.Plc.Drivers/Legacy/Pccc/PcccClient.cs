@@ -10,6 +10,7 @@ using IPC.Plc.Communication.Core;
 
 namespace IPC.Plc.Communication.Pccc
 {
+    /// <summary>通过 Rockwell PCCC 读写设备数据。 Reads and writes device data over Rockwell PCCC.</summary>
     public sealed class PcccClient : IHaGuardedWriteClient, IPlcClient, IPlcBatchReadClient, IAsyncPlcClient, IAsyncPlcBatchReadClient
     {
         private const byte ExecutePcccService = 0x4B;
@@ -20,20 +21,36 @@ namespace IPC.Plc.Communication.Pccc
         private readonly CipClient _transport;
         private int _transaction;
 
+        /// <summary>使用指定的连接参数初始化 Rockwell PCCC 客户端。 Initializes the Rockwell PCCC client with the supplied connection settings.</summary>
+        /// <param name="options">设备连接参数。 Device connection settings.</param>
         public PcccClient(PlcConnectionOptions options)
         {
             _transport = new CipClient(options ?? throw new ArgumentNullException(nameof(options)));
             _transaction = 1;
         }
 
+        /// <summary>获取客户端记录的当前连接状态。 Gets the connection state currently reported by the client.</summary>
         public bool IsConnected => _transport.IsConnected;
+        /// <summary>获取通信使用的协议标识。 Gets the protocol identifier used for communication.</summary>
         public PlcProtocol Protocol => PlcProtocol.RockwellPccc;
 
+        /// <summary>按当前配置开启通信。 Opens communication using the current settings.</summary>
         public void Connect() => _transport.Connect();
+        /// <summary>按当前配置异步开启通信。 Opens communication asynchronously using the current settings.</summary>
+        /// <param name="cancellationToken">用于请求取消操作的令牌。 Token used to request cancellation.</param>
         public ValueTask ConnectAsync(CancellationToken cancellationToken) => _transport.ConnectAsync(cancellationToken);
+        /// <summary>断开当前连接并释放会话资源。 Closes the current connection and releases session resources.</summary>
         public void Disconnect() => _transport.Disconnect();
+        /// <summary>异步断开当前连接并释放会话资源。 Closes the current connection asynchronously and releases session resources.</summary>
+        /// <param name="cancellationToken">用于请求取消操作的令牌。 Token used to request cancellation.</param>
         public ValueTask DisconnectAsync(CancellationToken cancellationToken) => _transport.DisconnectAsync(cancellationToken);
 
+        /// <summary>读取 PCCC 数据文件并按指定类型解码。 Reads a PCCC data file and decodes the requested type.</summary>
+        /// <param name="address">标签地址，采用目标协议的地址格式。 Tag address in the target protocol's format.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="elementCount">元素数量，字符串使用配置的容量。 Element count, or configured capacity for a string.</param>
+        /// <param name="elementOffset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
+        /// <returns>包含解码值和类型信息的读取结果。 Read result with the decoded value and type information.</returns>
         public PlcReadResult Read(string address, PlcDataType dataType, int elementCount, int elementOffset)
         {
             PcccAddress parsed = PcccAddress.Parse(address).AddElementOffset(elementOffset);
@@ -43,6 +60,13 @@ namespace IPC.Plc.Communication.Pccc
             return new PlcReadResult(parsed.FileTypeCode, parsed.FileTypeName, value);
         }
 
+        /// <summary>异步读取 PCCC 数据文件并按指定类型解码。 Reads a PCCC data file asynchronously and decodes the requested type.</summary>
+        /// <param name="address">标签地址，采用目标协议的地址格式。 Tag address in the target protocol's format.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="elementCount">元素数量，字符串使用配置的容量。 Element count, or configured capacity for a string.</param>
+        /// <param name="elementOffset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
+        /// <param name="cancellationToken">用于请求取消操作的令牌。 Token used to request cancellation.</param>
+        /// <returns>包含解码值和类型信息的读取结果。 Read result with the decoded value and type information.</returns>
         public async ValueTask<PlcReadResult> ReadAsync(
             string address,
             PlcDataType dataType,
@@ -57,12 +81,23 @@ namespace IPC.Plc.Communication.Pccc
             return new PlcReadResult(parsed.FileTypeCode, parsed.FileTypeName, value);
         }
 
+        /// <summary>向指定 PCCC 数据文件地址写入类型化数据。 Writes typed data to a PCCC data file address.</summary>
+        /// <param name="address">标签地址，采用目标协议的地址格式。 Tag address in the target protocol's format.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="valueText">待写入值的文本表示。 Text representation of the value to write.</param>
+        /// <param name="elementOffset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
         public void Write(string address, PlcDataType dataType, string valueText, int elementOffset)
         {
             PcccAddress parsed = PcccAddress.Parse(address).AddElementOffset(elementOffset);
             Exchange(BuildTypedWrite(parsed, dataType, valueText));
         }
 
+        /// <summary>向指定 PCCC 数据文件地址写入类型化数据。 Writes typed data to a PCCC data file address.</summary>
+        /// <param name="address">标签地址，采用目标协议的地址格式。 Tag address in the target protocol's format.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="valueText">待写入值的文本表示。 Text representation of the value to write.</param>
+        /// <param name="elementOffset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
+        /// <param name="cancellationToken">用于请求取消操作的令牌。 Token used to request cancellation.</param>
         public async ValueTask WriteAsync(
             string address,
             PlcDataType dataType,
@@ -74,11 +109,18 @@ namespace IPC.Plc.Communication.Pccc
             await ExchangeAsync(BuildTypedWrite(parsed, dataType, valueText), cancellationToken).ConfigureAwait(false);
         }
 
+        /// <summary>批量读取标签，按请求顺序返回每项的值或错误。 Reads multiple tags and returns a value or error for each request in order.</summary>
+        /// <param name="requests">按期望顺序排列的读取请求。 Read requests in the desired order.</param>
+        /// <returns>与请求逐项对应的读取结果。 One read result per request in the original order.</returns>
         public IList<PlcBatchReadResult> ReadMany(IList<PlcBatchReadRequest> requests)
         {
             return PcccBatchReadExecutor.ReadMany(requests, ReadRaw);
         }
 
+        /// <summary>异步批量读取标签，按请求顺序返回每项的值或错误。 Reads multiple tags asynchronously and returns per-request values or errors in order.</summary>
+        /// <param name="requests">按期望顺序排列的读取请求。 Read requests in the desired order.</param>
+        /// <param name="cancellationToken">用于请求取消操作的令牌。 Token used to request cancellation.</param>
+        /// <returns>与请求逐项对应的读取结果。 One read result per request in the original order.</returns>
         public async ValueTask<IList<PlcBatchReadResult>> ReadManyAsync(
             IList<PlcBatchReadRequest> requests,
             CancellationToken cancellationToken)
@@ -86,6 +128,7 @@ namespace IPC.Plc.Communication.Pccc
             return await PcccBatchReadExecutor.ReadManyAsync(requests, ReadRawAsync, cancellationToken).ConfigureAwait(false);
         }
 
+        /// <summary>关闭连接并释放客户端占用的资源。 Closes the connection and releases resources held by the client.</summary>
         public void Dispose() => _transport.Dispose();
 
         private byte[] BuildTypedWrite(PcccAddress address, PlcDataType dataType, string valueText)

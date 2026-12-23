@@ -18,6 +18,7 @@ using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using System.Collections.Generic;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using IPC.Plc.Drivers.Legacy.Mitsubishi;
@@ -35,12 +36,14 @@ namespace IPC.Plc.Communication.MitsubishiMc1E
     
     
     
+    /// <summary>使用三菱 MC 1E 二进制或 ASCII 帧访问软元件。 Accesses Mitsubishi devices using binary or ASCII MC 1E frames.</summary>
     public sealed class Mc1EClient : IPlcClient, IPlcBatchReadClient, IAsyncPlcClient, IAsyncPlcBatchReadClient, IAsyncPlcBatchWriteClient, IPlcStringWriter
     {
         private const int MaxWordPoints = 64;
         private const int MaxBitPoints = 160;
 
         private readonly PlcConnectionOptions _options;
+        private readonly Encoding _stringEncoding;
         private readonly bool _hexadecimalXY;
         private readonly bool _ascii;
         private readonly int _maxBatchGapPoints;
@@ -50,12 +53,15 @@ namespace IPC.Plc.Communication.MitsubishiMc1E
         private IPEndPoint _udpRemoteEndPoint;
         private bool _udpCommunicationConfirmed;
 
+        /// <summary>使用指定的连接参数初始化 Mitsubishi MC 1E 客户端。 Initializes the Mitsubishi MC 1E client with the supplied connection settings.</summary>
+        /// <param name="options">设备连接参数。 Device connection settings.</param>
         public Mc1EClient(PlcConnectionOptions options)
         {
             if (options == null)
                 throw new ArgumentNullException("options");
 
             _options = options;
+            _stringEncoding = PlcStringEncoding.Resolve(options, Encoding.ASCII);
             McDriverOptions driverOptions = McDriverOptions.Parse(options);
             _maxBatchGapPoints = driverOptions.MaxBatchGapPoints;
             _hexadecimalXY = driverOptions.Hexadecimal1EXY;
@@ -64,6 +70,7 @@ namespace IPC.Plc.Communication.MitsubishiMc1E
                 _options.Port = 5000;
         }
 
+        /// <summary>获取客户端记录的当前连接状态。 Gets the connection state currently reported by the client.</summary>
         public bool IsConnected
         {
             get
@@ -74,8 +81,10 @@ namespace IPC.Plc.Communication.MitsubishiMc1E
             }
         }
 
+        /// <summary>获取通信使用的协议标识。 Gets the protocol identifier used for communication.</summary>
         public PlcProtocol Protocol { get { return PlcProtocol.MitsubishiMc1E; } }
 
+        /// <summary>按当前配置开启通信。 Opens communication using the current settings.</summary>
         public void Connect()
         {
             if (_options.Transport == NetworkTransport.Udp && _udpClient != null)
@@ -110,6 +119,8 @@ namespace IPC.Plc.Communication.MitsubishiMc1E
             _stream = _tcpClient.GetStream();
         }
 
+        /// <summary>按当前配置异步开启通信。 Opens communication asynchronously using the current settings.</summary>
+        /// <param name="cancellationToken">用于请求取消操作的令牌。 Token used to request cancellation.</param>
         public async ValueTask ConnectAsync(CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -141,6 +152,7 @@ namespace IPC.Plc.Communication.MitsubishiMc1E
             _stream = _tcpClient.GetStream();
         }
 
+        /// <summary>断开当前连接并释放会话资源。 Closes the current connection and releases session resources.</summary>
         public void Disconnect()
         {
             if (_stream != null)
@@ -156,12 +168,20 @@ namespace IPC.Plc.Communication.MitsubishiMc1E
             _udpCommunicationConfirmed = false;
         }
 
+        /// <summary>异步断开当前连接并释放会话资源。 Closes the current connection asynchronously and releases session resources.</summary>
+        /// <param name="cancellationToken">用于请求取消操作的令牌。 Token used to request cancellation.</param>
         public ValueTask DisconnectAsync(CancellationToken cancellationToken)
         {
             Disconnect();
             return ValueTask.CompletedTask;
         }
 
+        /// <summary>按指定数据类型和元素范围读取标签。 Reads a tag using the requested type and element range.</summary>
+        /// <param name="address">标签地址，采用目标协议的地址格式。 Tag address in the target protocol's format.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="elementCount">元素数量，字符串使用配置的容量。 Element count, or configured capacity for a string.</param>
+        /// <param name="elementOffset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
+        /// <returns>包含解码值和类型信息的读取结果。 Read result with the decoded value and type information.</returns>
         public PlcReadResult Read(string address, PlcDataType dataType, int elementCount, int elementOffset)
         {
             if (elementCount <= 0)
@@ -175,12 +195,19 @@ namespace IPC.Plc.Communication.MitsubishiMc1E
             if (dataType == PlcDataType.BoolArray)
                 return ReadBoolArray(mcAddress, elementCount);
 
-            int wordCount = McDataCodec.GetWordCount(dataType, elementCount);
+            int wordCount = McDataCodec.GetWordCount(dataType, elementCount, elementOffset);
             byte[] data = ReadWordsSegmented(mcAddress, wordCount);
-            object value = McDataCodec.Decode(dataType, data, elementCount);
+            object value = McDataCodec.Decode(dataType, data, elementCount, elementOffset, _stringEncoding);
             return new PlcReadResult(0, GetTypeName(dataType), value);
         }
 
+        /// <summary>异步读取指定类型和元素范围的标签值。 Reads a tag asynchronously using the requested type and element range.</summary>
+        /// <param name="address">标签地址，采用目标协议的地址格式。 Tag address in the target protocol's format.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="elementCount">元素数量，字符串使用配置的容量。 Element count, or configured capacity for a string.</param>
+        /// <param name="elementOffset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
+        /// <param name="cancellationToken">用于请求取消操作的令牌。 Token used to request cancellation.</param>
+        /// <returns>包含解码值和类型信息的读取结果。 Read result with the decoded value and type information.</returns>
         public async ValueTask<PlcReadResult> ReadAsync(
             string address,
             PlcDataType dataType,
@@ -199,17 +226,21 @@ namespace IPC.Plc.Communication.MitsubishiMc1E
             if (dataType == PlcDataType.BoolArray)
                 return await ReadBoolArrayAsync(mcAddress, elementCount, cancellationToken).ConfigureAwait(false);
 
-            int wordCount = McDataCodec.GetWordCount(dataType, elementCount);
+            int wordCount = McDataCodec.GetWordCount(dataType, elementCount, elementOffset);
             byte[] data = await ReadWordsSegmentedAsync(mcAddress, wordCount, cancellationToken).ConfigureAwait(false);
-            object value = McDataCodec.Decode(dataType, data, elementCount);
+            object value = McDataCodec.Decode(dataType, data, elementCount, elementOffset, _stringEncoding);
             return new PlcReadResult(0, GetTypeName(dataType), value);
         }
 
+        /// <summary>批量读取标签，按请求顺序返回每项的值或错误。 Reads multiple tags and returns a value or error for each request in order.</summary>
+        /// <param name="requests">按期望顺序排列的读取请求。 Read requests in the desired order.</param>
+        /// <returns>与请求逐项对应的读取结果。 One read result per request in the original order.</returns>
         public IList<PlcBatchReadResult> ReadMany(IList<PlcBatchReadRequest> requests)
         {
             return MitsubishiBatchReadExecutor.ReadMany(requests, new MitsubishiBatchReadContext<Mc1EAddress>
             {
                 BuildAddress = BuildAddress,
+                StringEncoding = _stringEncoding,
                 GetAreaKey = delegate(Mc1EAddress address)
                 {
                     return address.DeviceName + "|" + address.Code1.ToString("X2") + address.Code2.ToString("X2") + "|" + address.IsBitDevice;
@@ -230,6 +261,10 @@ namespace IPC.Plc.Communication.MitsubishiMc1E
             });
         }
 
+        /// <summary>异步批量读取标签，按请求顺序返回每项的值或错误。 Reads multiple tags asynchronously and returns per-request values or errors in order.</summary>
+        /// <param name="requests">按期望顺序排列的读取请求。 Read requests in the desired order.</param>
+        /// <param name="cancellationToken">用于请求取消操作的令牌。 Token used to request cancellation.</param>
+        /// <returns>与请求逐项对应的读取结果。 One read result per request in the original order.</returns>
         public async ValueTask<IList<PlcBatchReadResult>> ReadManyAsync(
             IList<PlcBatchReadRequest> requests,
             CancellationToken cancellationToken)
@@ -238,6 +273,7 @@ namespace IPC.Plc.Communication.MitsubishiMc1E
             var results = await MitsubishiBatchReadExecutor.ReadManyAsync(requests, new MitsubishiAsyncBatchReadContext<Mc1EAddress>
             {
                 BuildAddress = BuildAddress,
+                StringEncoding = _stringEncoding,
                 GetAreaKey = delegate(Mc1EAddress address)
                 {
                     return address.DeviceName + "|" + address.Code1.ToString("X2") + address.Code2.ToString("X2") + "|" + address.IsBitDevice;
@@ -260,12 +296,23 @@ namespace IPC.Plc.Communication.MitsubishiMc1E
             return results;
         }
 
+        /// <summary>写入标签。此重载的字符串容量默认为 82 字节，其他容量请显式指定。 Writes a tag. This overload defaults to 82 bytes for strings. Supply an explicit capacity for other sizes.</summary>
+        /// <param name="address">标签地址，采用目标协议的地址格式。 Tag address in the target protocol's format.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="valueText">待写入值的文本表示。 Text representation of the value to write.</param>
+        /// <param name="elementOffset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
         public void Write(string address, PlcDataType dataType, string valueText, int elementOffset)
         {
-            int defaultElementCount = dataType == PlcDataType.String ? McDataCodec.DefaultStringBytes : 1;
+            int defaultElementCount = McDataCodec.DefaultWriteCapacity(dataType);
             Write(address, dataType, valueText, defaultElementCount, elementOffset);
         }
 
+        /// <summary>按指定类型解析文本并写入目标地址。 Parses the text as the requested type and writes it to the target address.</summary>
+        /// <param name="address">标签地址，采用目标协议的地址格式。 Tag address in the target protocol's format.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="valueText">待写入值的文本表示。 Text representation of the value to write.</param>
+        /// <param name="elementCount">元素数量，字符串使用配置的容量。 Element count, or configured capacity for a string.</param>
+        /// <param name="elementOffset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
         public void Write(string address, PlcDataType dataType, string valueText, int elementCount, int elementOffset)
         {
             if (elementOffset < 0)
@@ -273,7 +320,7 @@ namespace IPC.Plc.Communication.MitsubishiMc1E
 
             int writeElementCount = McDataCodec.GetElementCount(dataType, valueText, elementCount);
             Mc1EAddress mcAddress = BuildAddress(address, dataType, elementOffset);
-            byte[] data = McDataCodec.Encode(dataType, valueText, writeElementCount);
+            byte[] data = McDataCodec.Encode(dataType, valueText, writeElementCount, _stringEncoding);
 
             if (dataType == PlcDataType.Bool)
             {
@@ -287,11 +334,21 @@ namespace IPC.Plc.Communication.MitsubishiMc1E
                 return;
             }
 
-            int wordCount = GetWordCountForWrite(data);
-            PreserveOddStringTailByte(dataType, writeElementCount, mcAddress, data, wordCount);
+            int wordCount = McDataCodec.GetWordCount(dataType, writeElementCount, elementOffset);
+            if (McDataCodec.NeedsMerge(dataType, writeElementCount, elementOffset))
+            {
+                byte[] current = ReadWordsSegmented(mcAddress, wordCount);
+                data = McDataCodec.Merge(dataType, current, data, elementOffset);
+            }
             WriteWordsSegmented(mcAddress, data, wordCount);
         }
 
+        /// <summary>写入标签。此重载的字符串容量默认为 82 字节，其他容量请显式指定。 Writes a tag. This overload defaults to 82 bytes for strings. Supply an explicit capacity for other sizes.</summary>
+        /// <param name="address">标签地址，采用目标协议的地址格式。 Tag address in the target protocol's format.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="valueText">待写入值的文本表示。 Text representation of the value to write.</param>
+        /// <param name="elementOffset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
+        /// <param name="cancellationToken">用于请求取消操作的令牌。 Token used to request cancellation.</param>
         public async ValueTask WriteAsync(
             string address,
             PlcDataType dataType,
@@ -299,7 +356,7 @@ namespace IPC.Plc.Communication.MitsubishiMc1E
             int elementOffset,
             CancellationToken cancellationToken)
         {
-            int defaultElementCount = dataType == PlcDataType.String ? McDataCodec.DefaultStringBytes : 1;
+            int defaultElementCount = McDataCodec.DefaultWriteCapacity(dataType);
             await WriteAsync(address, dataType, valueText, defaultElementCount, elementOffset, cancellationToken).ConfigureAwait(false);
         }
 
@@ -316,7 +373,7 @@ namespace IPC.Plc.Communication.MitsubishiMc1E
 
             int writeElementCount = McDataCodec.GetElementCount(dataType, valueText, elementCount);
             Mc1EAddress mcAddress = BuildAddress(address, dataType, elementOffset);
-            byte[] data = McDataCodec.Encode(dataType, valueText, writeElementCount);
+            byte[] data = McDataCodec.Encode(dataType, valueText, writeElementCount, _stringEncoding);
 
             if (dataType == PlcDataType.Bool)
             {
@@ -330,18 +387,30 @@ namespace IPC.Plc.Communication.MitsubishiMc1E
                 return;
             }
 
-            int wordCount = GetWordCountForWrite(data);
-            await PreserveOddStringTailByteAsync(dataType, writeElementCount, mcAddress, data, wordCount, cancellationToken).ConfigureAwait(false);
+            int wordCount = McDataCodec.GetWordCount(dataType, writeElementCount, elementOffset);
+            if (McDataCodec.NeedsMerge(dataType, writeElementCount, elementOffset))
+            {
+                byte[] current = await ReadWordsSegmentedAsync(mcAddress, wordCount, cancellationToken).ConfigureAwait(false);
+                data = McDataCodec.Merge(dataType, current, data, elementOffset);
+            }
             await WriteWordsSegmentedAsync(mcAddress, data, wordCount, cancellationToken).ConfigureAwait(false);
         }
 
+        /// <summary>从指定索引开始计算可按原顺序合并到同一批次的写请求数。 Counts consecutive write requests that can share a batch starting at the given index.</summary>
+        /// <param name="requests">按写入顺序排列的请求列表。 Requests in the intended write order.</param>
+        /// <param name="start">本次批次中首个请求的索引，从 0 开始。 Zero-based index of the first request in this batch.</param>
+        /// <returns>可作为一批处理的连续请求数量。 Number of consecutive requests that can be processed together.</returns>
         public int GetBatchWriteCount(IReadOnlyList<PlcBatchWriteRequest> requests, int start)
-            => MitsubishiBatchWrite.Count<Mc1EAddress>(requests, start, BuildAddress, MaxWordPoints, MaxBitPoints);
+            => MitsubishiBatchWrite.Count<Mc1EAddress>(requests, start, BuildAddress, MaxWordPoints, MaxBitPoints, _stringEncoding);
 
+        /// <summary>异步执行一批写请求，按原顺序报告每项错误。 Executes a batch of writes asynchronously and reports errors in request order.</summary>
+        /// <param name="requests">按写入顺序排列的请求列表。 Requests in the intended write order.</param>
+        /// <param name="cancellationToken">用于请求取消操作的令牌。 Token used to request cancellation.</param>
+        /// <returns>与请求顺序一致的异常列表，成功项为 null。 Exceptions in request order, with null for each successful item.</returns>
         public async ValueTask<IReadOnlyList<Exception?>> WriteManyAsync(
             IReadOnlyList<PlcBatchWriteRequest> requests, CancellationToken cancellationToken)
         {
-            var batch = MitsubishiBatchWrite.Build<Mc1EAddress>(requests, BuildAddress, MaxWordPoints, MaxBitPoints, cancellationToken);
+            var batch = MitsubishiBatchWrite.Build<Mc1EAddress>(requests, BuildAddress, MaxWordPoints, MaxBitPoints, _stringEncoding, cancellationToken);
             if (batch.Address.IsBitDevice)
                 await WriteBitsAsync(batch.Address, McDataCodec.PackBits(batch.Data, batch.Points), batch.Points, cancellationToken).ConfigureAwait(false);
             else
@@ -349,9 +418,16 @@ namespace IPC.Plc.Communication.MitsubishiMc1E
             return new Exception?[requests.Count];
         }
 
+        /// <summary>按配置编码写入固定字节数，补零并保留范围外的相邻字节。 Writes the configured byte count using the selected encoding, padding with zeros and preserving adjacent bytes.</summary>
+        /// <param name="address">标签地址，采用目标协议的地址格式。 Tag address in the target protocol's format.</param>
+        /// <param name="value">要写入的字符串。 String to write.</param>
+        /// <param name="capacity">标签配置的字符串容量，单位为字节。 Configured string capacity in bytes.</param>
+        /// <param name="elementOffset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
+        /// <param name="cancellationToken">用于请求取消操作的令牌。 Token used to request cancellation.</param>
         public ValueTask WriteStringAsync(string address, string value, int capacity, int elementOffset, CancellationToken cancellationToken)
             => WriteAsync(address, PlcDataType.String, value, capacity, elementOffset, cancellationToken);
 
+        /// <summary>关闭连接并释放客户端占用的资源。 Closes the connection and releases resources held by the client.</summary>
         public void Dispose()
         {
             Disconnect();
@@ -937,41 +1013,13 @@ namespace IPC.Plc.Communication.MitsubishiMc1E
             stream.WriteByte((byte)((value >> 24) & 0xFF));
         }
 
-        private static int GetWordCountForWrite(byte[] data)
-        {
-            return (data.Length + 1) / 2;
-        }
-
-        private void PreserveOddStringTailByte(PlcDataType dataType, int elementCount, Mc1EAddress address, byte[] data, int wordCount)
-        {
-            if (dataType != PlcDataType.String || (elementCount % 2) == 0 || data == null || data.Length < wordCount * 2)
-                return;
-
-            byte[] current = ReadWordsSegmented(address, wordCount);
-            if (current != null && current.Length >= wordCount * 2)
-                data[wordCount * 2 - 1] = current[wordCount * 2 - 1];
-        }
-
-        private async ValueTask PreserveOddStringTailByteAsync(
-            PlcDataType dataType,
-            int elementCount,
-            Mc1EAddress address,
-            byte[] data,
-            int wordCount,
-            CancellationToken cancellationToken)
-        {
-            if (dataType != PlcDataType.String || (elementCount % 2) == 0 || data == null || data.Length < wordCount * 2)
-                return;
-
-            byte[] current = await ReadWordsSegmentedAsync(address, wordCount, cancellationToken).ConfigureAwait(false);
-            if (current != null && current.Length >= wordCount * 2)
-                data[wordCount * 2 - 1] = current[wordCount * 2 - 1];
-        }
-
         private static string GetTypeName(PlcDataType dataType)
         {
             switch (dataType)
             {
+                case PlcDataType.Byte:
+                case PlcDataType.ByteArray:
+                    return "BYTE";
                 case PlcDataType.Bool:
                 case PlcDataType.BoolArray:
                     return "BOOL";

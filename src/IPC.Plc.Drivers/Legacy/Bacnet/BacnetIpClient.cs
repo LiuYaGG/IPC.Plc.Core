@@ -13,6 +13,7 @@ using System.IO.BACnet;
 
 namespace IPC.Plc.Communication.Bacnet
 {
+    /// <summary>通过 BACnet/IP 访问对象属性并订阅值变化。 Accesses object properties and subscribes to value changes over BACnet/IP.</summary>
     public sealed class BacnetIpClient : IPlcClient, IPlcBatchReadClient, IAsyncPlcSubscriptionClient
     {
         private readonly PlcConnectionOptions _options;
@@ -21,22 +22,27 @@ namespace IPC.Plc.Communication.Bacnet
         private BacnetClient _client;
         private BacnetAddress _address;
 
+        /// <summary>使用指定的连接参数初始化 BACnet/IP 客户端。 Initializes the BACnet/IP client with the supplied connection settings.</summary>
+        /// <param name="options">设备连接参数。 Device connection settings.</param>
         public BacnetIpClient(PlcConnectionOptions options)
         {
             _options = options ?? throw new ArgumentNullException(nameof(options));
             _driverOptions = BacnetDriverOptions.Parse(_options.DriverOptionsJson);
         }
 
+        /// <summary>获取客户端记录的当前连接状态。 Gets the connection state currently reported by the client.</summary>
         public bool IsConnected
         {
             get { return _channelLease != null && _channelLease.IsOpen; }
         }
 
+        /// <summary>获取通信使用的协议标识。 Gets the protocol identifier used for communication.</summary>
         public PlcProtocol Protocol
         {
             get { return PlcProtocol.BacnetIp; }
         }
 
+        /// <summary>按当前配置开启通信。 Opens communication using the current settings.</summary>
         public void Connect()
         {
             if (_client != null)
@@ -97,6 +103,7 @@ namespace IPC.Plc.Communication.Bacnet
             }
         }
 
+        /// <summary>断开当前连接并释放会话资源。 Closes the current connection and releases session resources.</summary>
         public void Disconnect()
         {
             SharedBacnetIpChannelLease channelLease = _channelLease;
@@ -153,6 +160,12 @@ namespace IPC.Plc.Communication.Bacnet
             _client.Retries = write ? 1 : Math.Max(1, _driverOptions.Retries);
         }
 
+        /// <summary>按指定数据类型和元素范围读取标签。 Reads a tag using the requested type and element range.</summary>
+        /// <param name="address">标签地址，采用目标协议的地址格式。 Tag address in the target protocol's format.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="elementCount">元素数量，字符串使用配置的容量。 Element count, or configured capacity for a string.</param>
+        /// <param name="elementOffset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
+        /// <returns>包含解码值和类型信息的读取结果。 Read result with the decoded value and type information.</returns>
         public PlcReadResult Read(string address, PlcDataType dataType, int elementCount, int elementOffset)
         {
             EnsureConnected();
@@ -172,6 +185,9 @@ namespace IPC.Plc.Communication.Bacnet
             return new PlcReadResult(0, dataType.ToString(), value);
         }
 
+        /// <summary>批量读取标签，按请求顺序返回每项的值或错误。 Reads multiple tags and returns a value or error for each request in order.</summary>
+        /// <param name="requests">按期望顺序排列的读取请求。 Read requests in the desired order.</param>
+        /// <returns>与请求逐项对应的读取结果。 One read result per request in the original order.</returns>
         public IList<PlcBatchReadResult> ReadMany(IList<PlcBatchReadRequest> requests)
         {
             List<PlcBatchReadResult> output = new List<PlcBatchReadResult>();
@@ -209,6 +225,11 @@ namespace IPC.Plc.Communication.Bacnet
             return output;
         }
 
+        /// <summary>向指定 BACnet 属性写入单个值。 Writes a single value to the specified BACnet property.</summary>
+        /// <param name="address">标签地址，采用目标协议的地址格式。 Tag address in the target protocol's format.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="valueText">待写入值的文本表示。 Text representation of the value to write.</param>
+        /// <param name="elementOffset">此操作不支持元素偏移，传 0。 This operation requires a zero offset.</param>
         public void Write(string address, PlcDataType dataType, string valueText, int elementOffset)
         {
             EnsureConnected();
@@ -241,11 +262,18 @@ namespace IPC.Plc.Communication.Bacnet
                 throw new PlcProtocolException(PlcReadFailureScope.Transport, "BACnet write property request timed out.", "WRITE_NO_REPLY");
         }
 
+        /// <summary>关闭连接并释放客户端占用的资源。 Closes the connection and releases resources held by the client.</summary>
         public void Dispose()
         {
             Disconnect();
         }
 
+        /// <summary>订阅 BACnet 值变化通知，并将更新传给回调。 Subscribes to BACnet change-of-value notifications and forwards updates to the callback.</summary>
+        /// <param name="requests">要监视的标签及其采样要求。 Tags to monitor and their sampling requirements.</param>
+        /// <param name="options">为统一订阅接口保留，当前驱动未使用。 Reserved for the shared subscription API and currently unused by this driver.</param>
+        /// <param name="onUpdate">接收订阅更新的异步回调。 Asynchronous callback for subscription updates.</param>
+        /// <param name="cancellationToken">用于请求取消操作的令牌。 Token used to request cancellation.</param>
+        /// <returns>订阅句柄，使用完毕后应释放。 Subscription handle to dispose when no longer needed.</returns>
         public ValueTask<IPlcSubscription> SubscribeAsync(
             IList<PlcSubscriptionRequest> requests,
             PlcSubscriptionOptions options,

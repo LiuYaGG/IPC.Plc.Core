@@ -6,8 +6,15 @@ using IPC.Plc.Communication.ModbusTcp;
 
 namespace IPC.Plc.Communication.Core
 {
+    /// <summary>按协议执行标签地址、类型及读取范围的静态校验。 Performs protocol-specific checks on tag addresses, data types and read ranges.</summary>
     public static class PlcProtocolTagValidator
     {
+        /// <summary>移除地址两端空白并检查协议规则、正元素数和非负偏移。 Trims the address and checks protocol rules, a positive element count and a nonnegative offset.</summary>
+        /// <param name="protocol">目标设备的通信协议。 Communication protocol of the target device.</param>
+        /// <param name="address">标签地址或符号名。 Tag address or symbol name.</param>
+        /// <param name="dataType">标签的逻辑数据类型。 Logical tag data type.</param>
+        /// <param name="elementCount">元素数量，字符串使用配置容量。 Element count or configured capacity for a string.</param>
+        /// <param name="elementOffset">从标签地址起算的零基元素偏移。 Zero-based element offset from the tag address.</param>
         public static PlcTagValidationResult Validate(
             PlcProtocol protocol,
             string address,
@@ -59,12 +66,14 @@ namespace IPC.Plc.Communication.Core
                     case PlcProtocol.ModbusRtu:
                     case PlcProtocol.ModbusAscii:
                         ModbusAddress start = ModbusAddress.Parse(normalizedAddress, dataType);
+                        start.ValidateRange(dataType, elementCount, elementOffset);
                         if (elementOffset > 0 && PlcDataTypeHelper.IsArray(dataType))
                             start = start.IsBitArea || dataType == PlcDataType.BoolArray
                                 ? start.OffsetBits(elementOffset)
                                 : start.OffsetRegisters(ModbusDataCodec.GetRegisterOffset(dataType, elementOffset));
                         return PlcTagValidationResult.Valid(normalizedAddress, start.Area.ToString(),
-                            (long)start.Address * 16 + Math.Max(0, start.BitIndex));
+                            (long)start.Address * 16 + (dataType is PlcDataType.Byte or PlcDataType.ByteArray
+                                ? (elementOffset % 2 == 0 ? 8 : 0) : Math.Max(0, start.BitIndex)));
                     case PlcProtocol.Dlt6452007:
                         _ = Dlt645Address.Parse(normalizedAddress);
                         break;
@@ -108,7 +117,7 @@ namespace IPC.Plc.Communication.Core
                             return Invalid("OPC UA NodeId 格式无效。");
                         break;
                     case PlcProtocol.BeckhoffAds:
-                        if (!Regex.IsMatch(normalizedAddress, @"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*|\[[0-9]+(?:,[0-9]+)*\])*$"))
+                        if (!Regex.IsMatch(normalizedAddress, @"^\.?[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*|\[-?[0-9]+(?:,-?[0-9]+)*\])*$"))
                             return Invalid("ADS 标签地址应为 TwinCAT 符号路径，例如 MAIN.Counter 或 MAIN.Values[0]。");
                         break;
                     case PlcProtocol.Snmp:

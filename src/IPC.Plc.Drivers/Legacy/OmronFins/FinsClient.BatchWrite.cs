@@ -3,8 +3,13 @@ using IPC.Plc.Communication.Core;
 
 namespace IPC.Plc.Communication.OmronFins;
 
+/// <summary>通过 Omron FINS 读写设备数据。 Reads and writes device data over Omron FINS.</summary>
 public sealed partial class FinsClient
 {
+    /// <summary>从指定索引开始计算可按原顺序合并到同一批次的写请求数。 Counts consecutive write requests that can share a batch starting at the given index.</summary>
+    /// <param name="requests">按写入顺序排列的请求列表。 Requests in the intended write order.</param>
+    /// <param name="start">本次批次中首个请求的索引，从 0 开始。 Zero-based index of the first request in this batch.</param>
+    /// <returns>可作为一批处理的连续请求数量。 Number of consecutive requests that can be processed together.</returns>
     public int GetBatchWriteCount(IReadOnlyList<PlcBatchWriteRequest> requests, int start)
     {
         if (requests == null) throw new ArgumentNullException(nameof(requests));
@@ -13,6 +18,10 @@ public sealed partial class FinsClient
         return Math.Max(1, PlanWrite(requests, start).Count);
     }
 
+    /// <summary>异步执行一批写请求，按原顺序报告每项错误。 Executes a batch of writes asynchronously and reports errors in request order.</summary>
+    /// <param name="requests">按写入顺序排列的请求列表。 Requests in the intended write order.</param>
+    /// <param name="cancellationToken">用于请求取消操作的令牌。 Token used to request cancellation.</param>
+    /// <returns>与请求顺序一致的异常列表，成功项为 null。 Exceptions in request order, with null for each successful item.</returns>
     public async ValueTask<IReadOnlyList<Exception?>> WriteManyAsync(
         IReadOnlyList<PlcBatchWriteRequest> requests, CancellationToken cancellationToken)
     {
@@ -71,12 +80,15 @@ public sealed partial class FinsClient
                 {
                     // Odd capacities need the existing read-modify-write path for the last word.
                     if ((item.ElementCount & 1) != 0 || item.ElementCount / 2 > remaining) break;
-                    data = PlcStringCodec.EncodeFixed(item.ValueText, item.ElementCount, Encoding.ASCII, 2);
+                    data = PlcStringEncoding.EncodeRegisterString(item.ValueText, item.ElementCount, _driverOptions.StringEncoding);
                 }
                 else
                 {
                     data = bits ? FinsDataCodec.EncodeBits(type, item.ValueText)
                         : FinsDataCodec.EncodeWords(type, item.ValueText, _dataFormat);
+                    // Partial words require the single-write path to preserve adjacent bytes.
+                    if (PlcWordBytes.IsByteType(type) && PlcWordBytes.NeedsMerge(data.Length, item.ElementOffset))
+                        break;
                     if (PlcDataTypeHelper.IsArray(type) && data.Length / PlcDataTypeHelper.GetElementSize(type) > item.ElementCount)
                         break;
                 }

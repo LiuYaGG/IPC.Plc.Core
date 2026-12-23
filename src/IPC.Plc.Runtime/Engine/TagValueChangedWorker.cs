@@ -5,6 +5,7 @@ using IPC.Runtime.Values;
 
 namespace IPC.Runtime.Engine
 {
+    /// <summary>在后台按队列顺序分发标签快照。 Dispatches queued tag snapshots in order on a background thread.</summary>
     public sealed class TagValueChangedWorker : IDisposable
     {
         private readonly object _syncRoot = new object();
@@ -20,6 +21,11 @@ namespace IPC.Runtime.Engine
         private int _maxObservedPendingCount;
         private bool _disposed;
 
+        /// <summary>初始化通知线程名称、内存队列上限和处理回调。 Sets the worker name, memory queue limit and dispatch callbacks.</summary>
+        /// <param name="threadName">通知线程的名称。 Name of the dispatch thread.</param>
+        /// <param name="queueLimit">内存队列的容量。 In-memory queue capacity.</param>
+        /// <param name="handler">收到快照时的处理回调。 Callback for each snapshot.</param>
+        /// <param name="errorHandler">可选的异常处理回调。 Optional exception callback.</param>
         public TagValueChangedWorker(string threadName, int queueLimit, Action<TagValueSnapshot> handler, Action<Exception>? errorHandler = null)
         {
             _threadName = string.IsNullOrWhiteSpace(threadName) ? "IPC Tag Value Worker" : threadName.Trim();
@@ -29,6 +35,7 @@ namespace IPC.Runtime.Engine
             _errorHandler = errorHandler;
         }
 
+        /// <summary>尚未分发的通知数。 Number of notifications awaiting dispatch.</summary>
         public int PendingCount
         {
             get
@@ -38,6 +45,7 @@ namespace IPC.Runtime.Engine
             }
         }
 
+        /// <summary>已丢弃的通知总数。 Total discarded notifications.</summary>
         public long DroppedCount
         {
             get
@@ -47,6 +55,7 @@ namespace IPC.Runtime.Engine
             }
         }
 
+        /// <summary>观测到的最大通知积压数。 Highest observed notification backlog.</summary>
         public int MaxObservedPendingCount
         {
             get
@@ -56,6 +65,7 @@ namespace IPC.Runtime.Engine
             }
         }
 
+        /// <summary>启动后台通知分发线程。 Starts the background dispatch thread.</summary>
         public void Start()
         {
             lock (_syncRoot)
@@ -71,6 +81,8 @@ namespace IPC.Runtime.Engine
             }
         }
 
+        /// <summary>将快照副本加入通知队列。 Queues a snapshot copy for dispatch.</summary>
+        /// <param name="snapshot">与本次操作相关的标签快照。 Tag snapshot for the operation.</param>
         public void Enqueue(TagValueSnapshot snapshot)
         {
             if (snapshot == null)
@@ -89,6 +101,8 @@ namespace IPC.Runtime.Engine
             }
         }
 
+        /// <summary>等待队列清空且回调结束，超时时返回假。 Waits for queued work and active callbacks to finish, returning false on timeout.</summary>
+        /// <param name="timeout">最长等待时间。 Maximum wait time.</param>
         public bool Drain(TimeSpan timeout)
         {
             DateTime deadlineUtc = DateTime.UtcNow.Add(timeout);
@@ -107,6 +121,8 @@ namespace IPC.Runtime.Engine
             }
         }
 
+        /// <summary>请求分发线程停止并在指定时限内等待退出。 Requests shutdown and waits up to the supplied timeout for the worker to exit.</summary>
+        /// <param name="timeout">最长等待时间。 Maximum wait time.</param>
         public void Stop(TimeSpan timeout)
         {
             Thread? thread;
@@ -131,6 +147,7 @@ namespace IPC.Runtime.Engine
             }
         }
 
+        /// <summary>停止分发并释放工作线程资源。 Stops dispatch and releases worker resources.</summary>
         public void Dispose()
         {
             if (_disposed)

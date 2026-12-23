@@ -2,9 +2,11 @@ using IPC.Plc.Communication.Core;
 
 namespace IPC.Plc.Drivers;
 
-/// <summary>Creates driver descriptors without opening device connections.</summary>
+/// <summary>创建驱动描述对象，不建立设备连接。 Creates driver descriptors without opening device connections.</summary>
 public static class DriverCatalog
 {
+    /// <summary>创建本程序集提供的驱动描述对象，不打开设备连接。 Creates the driver descriptors provided by this assembly without connecting to devices.</summary>
+    /// <returns>本程序集中的驱动实例列表。 List of driver instances from this assembly.</returns>
     public static IReadOnlyList<IProtocolDriver> CreateAll() =>
     [
         new Legacy.BacnetIpProtocolDriver(),

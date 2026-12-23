@@ -2,6 +2,20 @@ using System.Runtime.InteropServices;
 
 namespace IPC.Runtime.Engine;
 
+/// <summary>单标签的采集准时性与最长采样间隔。 Timing statistics and the longest sampling gap for one tag.</summary>
+/// <param name="TagId">标签标识。 Tag identifier.</param>
+/// <param name="PeriodMs">实际采用的采集周期，单位为毫秒。 Effective scan period in milliseconds.</param>
+/// <param name="Expected">观测窗口内应采集的次数。 Number of samples due in the observation window.</param>
+/// <param name="OnTime">在容差内按时完成的次数。 Samples completed within the allowed tolerance.</param>
+/// <param name="Late">超出准时容差的采样次数。 Samples completed beyond the timing tolerance.</param>
+/// <param name="Failed">读取失败的次数。 Number of failed reads.</param>
+/// <param name="Missed">错过的采样次数。 Number of missed sampling slots.</param>
+/// <param name="MaxGapMs">最长采样间隔，单位为毫秒，缺少观测时为空。 Longest sampling gap in milliseconds, absent if unobserved.</param>
+/// <param name="GapStartUtc">最长间隔的起点，采用 UTC。 Start of the longest gap in UTC.</param>
+/// <param name="GapEndUtc">最长间隔的观测终点，采用 UTC。 Observed end of the longest gap in UTC.</param>
+/// <param name="GapOngoing">最长间隔在统计时是否仍在持续。 Whether the longest gap was ongoing at observation time.</param>
+/// <param name="GapEndReason">间隔结束原因或仍在持续的标记。 Reason the gap ended or an indication that it is ongoing.</param>
+/// <param name="GapError">与最长间隔关联的读取错误。 Read error associated with the longest gap.</param>
 public sealed record AcquisitionSlowTag(string TagId, int PeriodMs, long Expected, long OnTime, long Late,
     long Failed, long Missed, double? MaxGapMs, DateTime? GapStartUtc, DateTime? GapEndUtc, bool GapOngoing,
     string? GapEndReason, string? GapError);

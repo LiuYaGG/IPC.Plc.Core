@@ -719,13 +719,21 @@ namespace IPC.Plc.Drivers.Mqtt.Transport
     
     
     
+    /// <summary>携带收到的 MQTT 主题、文本和原始消息字节。 Carries the received MQTT topic, decoded text and payload bytes.</summary>
     public sealed class MqttMessageEventArgs : EventArgs
     {
+        /// <summary>从文本创建事件参数，并用 UTF-8 生成负载字节。 Creates event arguments from text and encodes the payload bytes as UTF-8.</summary>
+        /// <param name="topic">MQTT 消息主题。 MQTT message topic.</param>
+        /// <param name="payload">消息的文本内容。 Message text.</param>
         public MqttMessageEventArgs(string topic, string payload)
             : this(topic, payload, Encoding.UTF8.GetBytes(payload ?? string.Empty))
         {
         }
 
+        /// <summary>创建包含主题和消息内容的事件参数。 Creates event arguments with the topic and message content.</summary>
+        /// <param name="topic">MQTT 消息主题。 MQTT message topic.</param>
+        /// <param name="payload">消息的文本内容。 Message text.</param>
+        /// <param name="payloadBytes">收到的原始负载字节。 Original payload bytes.</param>
         public MqttMessageEventArgs(string topic, string payload, byte[] payloadBytes)
         {
             Topic = topic ?? string.Empty;
@@ -733,13 +741,22 @@ namespace IPC.Plc.Drivers.Mqtt.Transport
             PayloadBytes = payloadBytes ?? Array.Empty<byte>();
         }
 
+        /// <summary>获取收到消息的主题。 Gets the topic on which the message arrived.</summary>
         public string Topic { get; private set; }
+        /// <summary>获取消息的文本表示。 Gets the text representation of the message.</summary>
         public string Payload { get; private set; }
+        /// <summary>获取消息负载字节。 Gets the message payload bytes.</summary>
         public byte[] PayloadBytes { get; private set; }
     }
 
+    /// <summary>客户端异常断开时由代理发布的 MQTT 遗嘱消息。 MQTT will published by the broker after an unexpected client disconnect.</summary>
     public sealed class MqttWillMessage
     {
+        /// <summary>用指定主题、载荷和发布选项配置遗嘱消息。 Configures a will using the specified topic, payload and publication options.</summary>
+        /// <param name="topic">MQTT 消息主题。 MQTT message topic.</param>
+        /// <param name="payload">遗嘱消息的负载字节。 Payload bytes for the will.</param>
+        /// <param name="qos">遗嘱消息的服务质量等级。 Quality of service level for the will.</param>
+        /// <param name="retain">是否由代理保留遗嘱消息。 Whether the broker should retain the will.</param>
         public MqttWillMessage(string topic, byte[] payload, int qos, bool retain)
         {
             Topic = topic ?? string.Empty;
@@ -748,9 +765,13 @@ namespace IPC.Plc.Drivers.Mqtt.Transport
             Retain = retain;
         }
 
+        /// <summary>获取代理发布遗嘱消息的主题。 Gets the topic on which the broker publishes the will.</summary>
         public string Topic { get; private set; }
+        /// <summary>获取遗嘱消息的二进制负载。 Gets the binary payload of the will.</summary>
         public byte[] Payload { get; private set; }
+        /// <summary>获取遗嘱消息的服务质量等级。 Gets the quality of service level of the will.</summary>
         public int Qos { get; private set; }
+        /// <summary>指示代理是否应保留遗嘱消息。 Indicates whether the broker should retain the will.</summary>
         public bool Retain { get; private set; }
     }
 }

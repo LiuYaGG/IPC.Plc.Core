@@ -58,7 +58,7 @@ namespace IPC.Plc.Communication.OpcUa
                     endpoint,
                     false,
                     !options.OpcUaAutoTrustServerCertificate,
-                    ApplicationName,
+                    configuration.ApplicationName,
                     sessionTimeout,
                     identity,
                     null,
@@ -69,14 +69,18 @@ namespace IPC.Plc.Communication.OpcUa
 
         private static ApplicationConfiguration CreateConfiguration(PlcConnectionOptions options, int timeout)
         {
-            string pkiRoot = Path.Combine(AppContext.BaseDirectory, "Data", "OpcUaClient", "pki");
+            bool desktop = !string.IsNullOrWhiteSpace(options.OpcUaDesktopCertificateStore);
+            if (desktop && !Path.IsPathRooted(options.OpcUaDesktopCertificateStore))
+                throw new ArgumentException("OPC UA 桌面证书目录需要绝对路径。");
+            string pkiRoot = desktop ? Path.GetFullPath(options.OpcUaDesktopCertificateStore)
+                : Path.Combine(AppContext.BaseDirectory, "Data", "OpcUaClient", "pki");
             Directory.CreateDirectory(pkiRoot);
 
             return new ApplicationConfiguration
             {
-                ApplicationName = ApplicationName,
-                ApplicationUri = "urn:" + Dns.GetHostName() + ":IPC:Gateway:OpcUaClient",
-                ProductUri = "urn:IPC:Gateway:OpcUaClient",
+                ApplicationName = desktop ? "IPC OPC UA Client" : ApplicationName,
+                ApplicationUri = "urn:" + Dns.GetHostName() + (desktop ? ":IPC:Client" : ":IPC:Gateway:OpcUaClient"),
+                ProductUri = desktop ? "urn:IPC:Client" : "urn:IPC:Gateway:OpcUaClient",
                 ApplicationType = ApplicationType.Client,
                 SecurityConfiguration = new SecurityConfiguration
                 {
@@ -84,12 +88,12 @@ namespace IPC.Plc.Communication.OpcUa
                     {
                         StoreType = CertificateStoreType.Directory,
                         StorePath = Path.Combine(pkiRoot, "own"),
-                        SubjectName = ApplicationName
+                        SubjectName = desktop ? "CN=IPC OPC UA Client" : ApplicationName
                     },
                     TrustedIssuerCertificates = new CertificateTrustList
                     {
                         StoreType = CertificateStoreType.Directory,
-                        StorePath = Path.Combine(pkiRoot, "issuers")
+                        StorePath = Path.Combine(pkiRoot, desktop ? "issuer" : "issuers")
                     },
                     TrustedPeerCertificates = new CertificateTrustList
                     {
@@ -102,8 +106,8 @@ namespace IPC.Plc.Communication.OpcUa
                         StorePath = Path.Combine(pkiRoot, "rejected")
                     },
                     AutoAcceptUntrustedCertificates = options.OpcUaAutoTrustServerCertificate,
-                    AddAppCertToTrustedStore = true,
-                    RejectSHA1SignedCertificates = false,
+                    AddAppCertToTrustedStore = !desktop,
+                    RejectSHA1SignedCertificates = desktop,
                     MinimumCertificateKeySize = 2048
                 },
                 TransportConfigurations = new TransportConfigurationCollection(),

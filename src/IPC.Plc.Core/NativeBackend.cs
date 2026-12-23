@@ -16,11 +16,13 @@ internal sealed class NativeBackend
     private readonly CancellationTokenSource _stopping = new();
     private RuntimeEngine? _engine;
     private Task? _monitor;
-    private volatile Dictionary<string, TagConfig> _tags = new();
+    private volatile Dictionary<string, (string ChannelId, TagConfig Tag)> _tags = new();
 
     public event Action<Sample> Sampled = delegate { };
     public event Action<PlcStatus> StatusChanged = delegate { };
     public event Action<Exception> Faulted = delegate { };
+
+    internal static void EnsureRegistered() => _ = Protocols.Value;
 
     private static Dictionary<string, PlcProtocol> Register()
     {
@@ -43,20 +45,33 @@ internal sealed class NativeBackend
         return connection.Protocol;
     }
 
-    private ProjectConfig BuildProject(DeviceDefinition[] devices, out Dictionary<string, TagConfig> tags, CancellationToken cancellationToken)
+    private ProjectConfig BuildProject(DeviceDefinition[] devices, out Dictionary<string, (string ChannelId, TagConfig Tag)> tags, CancellationToken cancellationToken)
     {
         var project = new ProjectConfig { ProjectId = _projectId };
-        tags = new Dictionary<string, TagConfig>();
+        tags = new Dictionary<string, (string ChannelId, TagConfig Tag)>();
+        var channels = new Dictionary<string, ChannelConfig>(StringComparer.OrdinalIgnoreCase);
         foreach (var source in devices)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var protocol = ResolveProtocol(source.Connection);
-            var channel = new ChannelConfig
+            var channel = source.Channel ?? new ChannelConfig { Id = "ch-" + source.Id, Name = source.Name };
+            if (string.IsNullOrWhiteSpace(channel.Id))
+                throw new ArgumentException("共享通道需要有效的 Id。");
+            channel.Protocol = protocol;
+            channel.DriverId = source.Connection.DriverId;
+            if (!channels.TryGetValue(channel.Id, out var existing))
             {
-                Id = "ch-" + source.Id, Name = source.Name, Protocol = protocol,
-                DriverId = source.Connection.DriverId
-            };
-            project.Channels.Add(channel);
+                channels.Add(channel.Id, channel);
+                project.Channels.Add(channel);
+            }
+            else if (existing.Protocol != protocol ||
+                !string.Equals(existing.DriverId, channel.DriverId, StringComparison.OrdinalIgnoreCase) ||
+                existing.Enabled != channel.Enabled || existing.Name != channel.Name ||
+                existing.MaxConcurrentDevicePolls != channel.MaxConcurrentDevicePolls ||
+                existing.SchedulingWeight != channel.SchedulingWeight)
+            {
+                throw new ArgumentException($"通道 {channel.Id} 内的驱动或调度配置不一致。");
+            }
             var device = new DeviceConfig
             {
                 Id = source.Id, Name = source.Name, ChannelId = channel.Id, Protocol = protocol,
@@ -74,9 +89,9 @@ internal sealed class NativeBackend
                     Id = item.Id, DeviceId = device.Id, GroupId = item.GroupId, Name = item.Name,
                     Address = item.Address, DataType = item.DataType, ElementCount = item.Count,
                     ElementOffset = item.Offset, Enabled = item.Enabled, ScanRateMs = item.ScanRateMs,
-                    AccessMode = item.Access
+                    AccessMode = item.Access, Scaling = item.Scaling, Alarm = item.Alarm
                 };
-                tags.Add(tag.Id, tag);
+                tags.Add(tag.Id, (channel.Id, tag));
                 if (item.GroupId.Length == 0)
                 {
                     device.Tags.Add(tag);
@@ -87,7 +102,7 @@ internal sealed class NativeBackend
                     group = new GroupConfig
                     {
                         Id = item.GroupId, Name = item.GroupName, DeviceId = device.Id,
-                        ScanRateMs = item.GroupScanRateMs
+                        Enabled = item.GroupEnabled, ScanRateMs = item.GroupScanRateMs
                     };
                     groups.Add(group.Id, group);
                     device.Groups.Add(group);
@@ -132,11 +147,17 @@ internal sealed class NativeBackend
 
     private void OnSample(object? sender, TagValueChangedEventArgs args) => Publish(args.Snapshot);
 
+    // The runtime exposes scaled arrays as object[]. Keep numeric samples usable
+    // via GetValue<double[]>() and return the same type on write read-back.
+    private static object? SampleValue(object? value) =>
+        value is object[] items && items.Length != 0 && items.All(x => x is double)
+            ? Array.ConvertAll(items, x => (double)x) : value;
+
     private void Publish(TagValueSnapshot snapshot) => Sampled(new Sample
     {
         TagId = snapshot.TagId, Quality = snapshot.Quality,
         Timestamp = snapshot.Timestamp, IsIsolated = snapshot.IsTagIsolated,
-        Value = snapshot.Quality is TagQuality.Good or TagQuality.Uncertain ? snapshot.Value : null,
+        Value = snapshot.Quality is TagQuality.Good or TagQuality.Uncertain ? SampleValue(snapshot.Value) : null,
         Error = snapshot.ErrorMessage
     });
 
@@ -164,33 +185,35 @@ internal sealed class NativeBackend
         catch (Exception exception) { Faulted(exception); }
     }
 
-    private static WriteTagRequest CreateRequest(TagConfig tag, string valueText) => new()
+    private static WriteTagRequest CreateRequest((string ChannelId, TagConfig Tag) target, FormattedWrite write) => new()
     {
-        ChannelId = "ch-" + tag.DeviceId, DeviceId = tag.DeviceId,
-        GroupId = tag.GroupId, TagId = tag.Id, DataType = tag.DataType.ToString(),
-        ValueText = valueText, Origin = "IPC.Plc.Core"
+        ChannelId = target.ChannelId, DeviceId = target.Tag.DeviceId,
+        GroupId = target.Tag.GroupId, TagId = target.Tag.Id, DataType = target.Tag.DataType.ToString(),
+        ElementOffset = write.ElementOffset, ElementCount = write.ElementCount,
+        RawValueText = write.IsRaw ? write.Text : null,
+        ValueText = write.IsRaw ? string.Empty : write.Text, Origin = "IPC.Plc.Core"
     };
 
     private static WriteResult ToWriteResult(WriteTagResponse result) => new()
     {
-        Success = result.Success,
+        Success = result.Success && !result.OutcomeUnknown && !result.Canceled,
         Error = result.ErrorMessage,
         Outcome = result.OutcomeUnknown ? WriteOutcome.Unknown : result.Canceled ? WriteOutcome.Canceled :
             result.Success ? WriteOutcome.Accepted : WriteOutcome.Failed,
         ReadBackSucceeded = result.ReadBackSucceeded,
         ReadBackValue = !result.ReadBackSucceeded ? null :
-            result.CurrentValue.Value is Array array ? array.Clone() : result.CurrentValue.Value
+            SampleValue(result.CurrentValue.Value is Array array ? array.Clone() : result.CurrentValue.Value)
     };
 
-    public async Task<WriteResult> WriteAsync(string tagId, string valueText, CancellationToken cancellationToken)
+    public async Task<WriteResult> WriteAsync(string tagId, FormattedWrite write, CancellationToken cancellationToken)
     {
         var engine = _engine ?? throw new InvalidOperationException("采集未启动。");
         if (!_tags.TryGetValue(tagId, out var tag))
             throw new InvalidOperationException("点位已移除或尚未应用。");
-        return ToWriteResult(await engine.WriteTagAsync(CreateRequest(tag, valueText), cancellationToken).ConfigureAwait(false));
+        return ToWriteResult(await engine.WriteTagAsync(CreateRequest(tag, write), cancellationToken).ConfigureAwait(false));
     }
 
-    public async Task<WriteResult[]> WriteManyAsync((string Id, string Text)[] items, WriteResult[] results,
+    public async Task<WriteResult[]> WriteManyAsync((string Id, FormattedWrite Write)[] items, WriteResult[] results,
         CancellationToken cancellationToken)
     {
         var engine = _engine;
@@ -202,7 +225,7 @@ internal sealed class NativeBackend
             if (engine == null || !tags.TryGetValue(items[i].Id, out var tag))
                 results[i] = new WriteResult { Error = "采集已停止或点位已移除。" };
             else
-                requests[i] = CreateRequest(tag, items[i].Text);
+                requests[i] = CreateRequest(tag, items[i].Write);
         }
         if (engine == null) return results;
         var responses = await engine.WriteTagsAsync(requests, cancellationToken).ConfigureAwait(false);

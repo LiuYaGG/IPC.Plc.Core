@@ -58,9 +58,28 @@ public sealed partial class RuntimeEngine
         if (!TryValidateWriteValue(tag.DataType, valueText, tag.ElementCount, out validationError))
             return CreateWriteErrorResponse(request, validationError);
 
+        // Only the wire request uses the slice. The tag remains intact for authorization,
+        // configuration-change checks and full read-back into the acquisition cache.
+        int count = tag.ElementCount;
+        int offset = Math.Max(0, tag.ElementOffset);
+        if (request.ElementOffset.HasValue || request.ElementCount.HasValue)
+        {
+            if (!PlcDataTypeHelper.IsArray(tag.DataType))
+                return CreateWriteErrorResponse(request, "仅数组标签支持指定写入范围。");
+
+            int relative = request.ElementOffset ?? 0;
+            int supplied = SplitWriteValues(valueText).Length;
+            count = request.ElementCount ?? supplied;
+            if (count <= 0 || count != supplied)
+                return CreateWriteErrorResponse(request, "写入的数组元素数量必须与指定的 ElementCount 一致且大于零。");
+            if (relative < 0 || tag.ElementOffset < 0 || (long)relative + count > tag.ElementCount ||
+                (long)offset + relative + count > int.MaxValue)
+                return CreateWriteErrorResponse(request, "数组写入范围超出标签配置或地址范围。");
+            offset += relative;
+        }
+
         prepared = new PreparedWrite(request, writeDeviceState, device, group, tag,
-            new PlcBatchWriteRequest(ResolveTagAddress(device, tag), tag.DataType, valueText,
-                tag.ElementCount, Math.Max(0, tag.ElementOffset)));
+            new PlcBatchWriteRequest(ResolveTagAddress(device, tag), tag.DataType, valueText, count, offset));
         return null;
     }
 
@@ -99,10 +118,10 @@ public sealed partial class RuntimeEngine
             using var flight = _writeAuthority?.TrackWrite(writeEpoch);
             frame = _writeAuthority is { RequiresWriteAuthorization: true }
                 ? new PlcHaWrite(_writeAuthority, writeEpoch, requestContext, client, currentDevice.Connection,
-                    ResolveTagAddress(currentDevice, currentTag), currentTag.DataType, currentTag.ElementCount,
-                    currentTag.ElementOffset, valueText, actorToken, CheckTarget, request.Origin, currentDevice.Name)
+                    wire.Address, wire.DataType, wire.ElementCount,
+                    wire.ElementOffset, valueText, actorToken, CheckTarget, request.Origin, currentDevice.Name)
                 : null;
-            await WriteTagValueAsync(client, writeDeviceState, currentTag, valueText, actorToken, delivery, () =>
+            await WriteTagValueAsync(client, writeDeviceState, currentTag, valueText, wire.ElementOffset, actorToken, delivery, () =>
             {
                 CheckTarget();
                 dispatched = true;
@@ -120,16 +139,8 @@ public sealed partial class RuntimeEngine
                 writeDeviceState.ProtocolCircuitBreaker.RecordFailure(ex.Message);
                 await DropDeviceConnectionAsync(writeDeviceState, ex.Message, CancellationToken.None).ConfigureAwait(false);
             }
-            // The caller accepts a lost acknowledgement. Keep it distinct from
-            // a confirmed write, and never replace the live sample with the request.
             if (delivery.MissingReply(ex))
-            {
-                var assumed = CreateWriteRefreshWarningResponse(currentDevice, currentGroup, currentTag,
-                    "请求已发出，未收到确认，按成功处理。请核对现场值，勿直接重试。 " + ex.Message);
-                assumed.OutcomeUnknown = true;
-                assumed.Quality = TagQuality.Uncertain.ToString();
-                return WithExecution(assumed);
-            }
+                return WithExecution(UnconfirmedWrite(currentDevice, currentGroup, currentTag, ex));
             var failed = WithExecution(CreateWriteErrorResponse(request, ex.Message));
             failed.OutcomeUnknown = delivery.Sent || ex is PlcProtocolException { ErrorCode: "WRITE_UNKNOWN" };
             if (ex is OperationCanceledException && callerCancellation.IsCancellationRequested && !failed.OutcomeUnknown)
@@ -177,6 +188,16 @@ public sealed partial class RuntimeEngine
         return ConfirmedWrite(currentDevice, currentGroup, currentTag, runtimeGeneration, frame?.Result(true));
     }
 
+    private WriteTagResponse UnconfirmedWrite(DeviceConfig device, GroupConfig? group, TagConfig tag, Exception error)
+    {
+        var response = CreateWriteRefreshWarningResponse(device, group, tag,
+            "请求已发出但未收到确认，写入结果未知。请核对现场值，勿直接重试。 " + error.Message);
+        response.Success = false;
+        response.OutcomeUnknown = true;
+        response.Quality = TagQuality.Uncertain.ToString();
+        return response;
+    }
+
     private WriteTagResponse ConfirmedWrite(DeviceConfig currentDevice, GroupConfig? currentGroup,
         TagConfig currentTag, int runtimeGeneration, PlcWriteExecution? execution = null)
     {
@@ -205,7 +226,9 @@ public sealed partial class RuntimeEngine
         };
     }
 
-    /// <summary>保留输入顺序和逐项结果。仅同一设备且驱动支持的相邻项合并，已发出的写入不会自动重试。</summary>
+    /// <summary>保持请求顺序并逐项返回结果，只合并同一设备上驱动支持的相邻项，已发出的写入不会自动重试。 Preserves order and per-item outcomes. Only compatible adjacent writes on one device are grouped. Sent writes are never retried automatically.</summary>
+    /// <param name="requests">按执行顺序排列的写入请求。 Write requests in execution order.</param>
+    /// <param name="cancellationToken">用于请求取消的令牌。 Token used to request cancellation.</param>
     public async Task<WriteTagResponse[]> WriteTagsAsync(
         IReadOnlyList<WriteTagRequest> requests, CancellationToken cancellationToken = default)
     {
@@ -385,11 +408,7 @@ public sealed partial class RuntimeEngine
                 var item = group[i];
                 if (delivery.MissingReply(ex))
                 {
-                    var assumed = CreateWriteRefreshWarningResponse(item.Device, item.Group, item.Tag,
-                        "请求已发出，未收到确认，按成功处理。请核对现场值，勿直接重试。 " + ex.Message);
-                    assumed.OutcomeUnknown = true;
-                    assumed.Quality = TagQuality.Uncertain.ToString();
-                    results[index + i] = assumed;
+                    results[index + i] = UnconfirmedWrite(item.Device, item.Group, item.Tag, ex);
                 }
                 else
                 {

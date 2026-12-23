@@ -5,10 +5,7 @@ using System.Text;
 
 namespace IPC.Plc.Communication.Core;
 
-/// <summary>
-/// Bounds diagnostic work without losing successful values. Split boundaries belong to
-/// one client, expire automatically and never originate from a connection failure.
-/// </summary>
+/// <summary>限制批读故障诊断次数并保留成功值。拆分记录按客户端缓存，自动过期，连接故障不会产生记录。 Bounds diagnostic reads and preserves successful values. Split decisions are cached per client, expire automatically and never originate from connection failures.</summary>
 public sealed class PlcBatchReadRecovery
 {
     private static readonly ConditionalWeakTable<object, BoundaryCache> Caches = new();
@@ -26,12 +23,35 @@ public sealed class PlcBatchReadRecovery
         _profile = profile;
     }
 
+    /// <summary>为本轮批读分配诊断次数，按客户端和配置标识复用拆分记录。 Starts a diagnostic budget for this batch and reuses split decisions by client and profile.</summary>
+    /// <param name="owner">用于复用拆分记录的客户端，为空时使用独立缓存。 Client sharing the split cache, or null for a private cache.</param>
+    /// <param name="profile">区分读取配置的标识。 Identifier distinguishing read profiles.</param>
     public static PlcBatchReadRecovery Start(object? owner, string profile) => new(owner, profile);
+    /// <summary>检查该请求组合和操作是否已被临时标记为不支持。 Checks whether this operation on the same set of requests is temporarily marked as unsupported.</summary>
+    /// <typeparam name="T">驱动规划的读取项类型。 Type of read item planned by the driver.</typeparam>
+    /// <param name="items">驱动规划的有序读取项。 Ordered read items planned by the driver.</param>
+    /// <param name="request">从读取项取得原始请求的函数。 Function mapping an item to its original request.</param>
+    /// <param name="operation">区分协议操作的缓存标识。 Cache identifier for the protocol operation.</param>
     public bool ShouldAvoidAttempt<T>(IList<T> items, Func<T, PlcBatchReadRequest> request, string operation)
         => _cache.Contains(Key(items, 0, items.Count, request, "operation:" + operation));
+    /// <summary>临时记录不受支持的请求组合，避免下一轮重复尝试。 Temporarily records an unsupported request combination to avoid repeating it on the next poll.</summary>
+    /// <typeparam name="T">驱动规划的读取项类型。 Type of read item planned by the driver.</typeparam>
+    /// <param name="items">驱动规划的有序读取项。 Ordered read items planned by the driver.</param>
+    /// <param name="request">从读取项取得原始请求的函数。 Function mapping an item to its original request.</param>
+    /// <param name="operation">区分协议操作的缓存标识。 Cache identifier for the protocol operation.</param>
     public void RememberUnsupportedAttempt<T>(IList<T> items, Func<T, PlcBatchReadRequest> request, string operation)
         => _cache.Remember(Key(items, 0, items.Count, request, "operation:" + operation));
 
+    /// <summary>同步读取指定范围，遇到标签或批次故障时限次拆分，连接故障向上抛出。 Reads a range synchronously, limits splits on tag or batch failures and propagates connection errors.</summary>
+    /// <typeparam name="T">驱动规划的读取项类型。 Type of read item planned by the driver.</typeparam>
+    /// <param name="items">驱动规划的有序读取项。 Ordered read items planned by the driver.</param>
+    /// <param name="start">范围起始索引，包含该项。 Inclusive starting index.</param>
+    /// <param name="end">范围结束索引，不包含该项。 Exclusive ending index.</param>
+    /// <param name="request">从读取项取得原始请求的函数。 Function mapping an item to its original request.</param>
+    /// <param name="index">返回读取项在结果数组中位置的函数。 Function returning the item's index in the results array.</param>
+    /// <param name="read">按左闭右开区间执行读取并填充结果的回调。 Callback reading an inclusive-start, exclusive-end range and filling results.</param>
+    /// <param name="results">与原始请求对应的结果数组。 Result array indexed by original request.</param>
+    /// <param name="area">用于区分地址区的缓存标识。 Cache identifier for the address area.</param>
     public void ReadRange<T>(IList<T> items, int start, int end,
         Func<T, PlcBatchReadRequest> request, Func<T, int> index,
         Action<int, int> read, PlcBatchReadResult[] results, string area)
@@ -41,6 +61,17 @@ public sealed class PlcBatchReadRecovery
             ReadRangeCore(items, start, start + 1, request, index, read, results, area, false);
     }
 
+    /// <summary>异步读取并拆分失败范围，诊断次数耗尽时将未读项标为延后。 Reads a range asynchronously and splits failures. Unread items are deferred when the diagnostic budget runs out.</summary>
+    /// <typeparam name="T">驱动规划的读取项类型。 Type of read item planned by the driver.</typeparam>
+    /// <param name="items">驱动规划的有序读取项。 Ordered read items planned by the driver.</param>
+    /// <param name="start">范围起始索引，包含该项。 Inclusive starting index.</param>
+    /// <param name="end">范围结束索引，不包含该项。 Exclusive ending index.</param>
+    /// <param name="request">从读取项取得原始请求的函数。 Function mapping an item to its original request.</param>
+    /// <param name="index">返回读取项在结果数组中位置的函数。 Function returning the item's index in the results array.</param>
+    /// <param name="read">按左闭右开区间执行读取并填充结果的回调。 Callback reading an inclusive-start, exclusive-end range and filling results.</param>
+    /// <param name="results">与原始请求对应的结果数组。 Result array indexed by original request.</param>
+    /// <param name="area">用于区分地址区的缓存标识。 Cache identifier for the address area.</param>
+    /// <param name="cancellationToken">用于请求取消本次操作的令牌。 Token for requesting cancellation of this operation.</param>
     public async ValueTask ReadRangeAsync<T>(IList<T> items, int start, int end,
         Func<T, PlcBatchReadRequest> request, Func<T, int> index,
         Func<int, int, ValueTask> read, PlcBatchReadResult[] results, string area,

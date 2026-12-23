@@ -28,14 +28,18 @@ namespace IPC.Runtime.Api
     
     
     
+    /// <summary>批量查询的汇总状态和逐项结果。 Overall status and individual results of a batch query.</summary>
     public sealed class ReadTagsResponse
     {
+        /// <summary>创建结果列表为空的批量响应。 Creates a batch response with an empty result list.</summary>
         public ReadTagsResponse()
         {
             Results = new List<ReadTagResponse>();
         }
 
+        /// <summary>是否所有请求的查询均成功。 Whether every requested query succeeded.</summary>
         public bool Success { get; set; }
+        /// <summary>按查询顺序展开的单标签结果，包括失败项。 Individual tag results in query order, including failures.</summary>
         public List<ReadTagResponse> Results { get; set; }
     }
 }

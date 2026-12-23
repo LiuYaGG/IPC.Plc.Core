@@ -17,9 +17,12 @@
 //----------------------------------------------------------------*/
 namespace IPC.Plc.Communication.Core
 {
+    /// <summary>网络驱动传输报文的方式。 Transport used by the network driver to exchange frames.</summary>
     public enum NetworkTransport
     {
+        /// <summary>通过 TCP 连接传输字节流。 Exchanges a byte stream over a TCP connection.</summary>
         Tcp,
+        /// <summary>通过 UDP 发送和接收数据报。 Sends and receives UDP datagrams.</summary>
         Udp
     }
 }

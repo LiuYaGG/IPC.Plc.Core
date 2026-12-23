@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Net.Sockets;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using IPC.Plc.Communication.Core;
@@ -20,6 +21,7 @@ namespace IPC.Plc.Drivers.Legacy.Mitsubishi
         public Func<TAddress, int, TAddress> AddDeviceOffset { get; set; }
         public Func<TAddress, int, byte[]> ReadWords { get; set; }
         public Func<TAddress, int, bool[]> ReadBits { get; set; }
+        public Encoding StringEncoding { get; set; }
         public Func<PlcDataType, string> GetTypeName { get; set; }
         public int MaxWordPoints { get; set; }
         public int MaxBitPoints { get; set; }
@@ -37,6 +39,7 @@ namespace IPC.Plc.Drivers.Legacy.Mitsubishi
         public Func<TAddress, int, TAddress> AddDeviceOffset { get; set; }
         public Func<TAddress, int, CancellationToken, ValueTask<byte[]>> ReadWordsAsync { get; set; }
         public Func<TAddress, int, CancellationToken, ValueTask<bool[]>> ReadBitsAsync { get; set; }
+        public Encoding StringEncoding { get; set; }
         public Func<PlcDataType, string> GetTypeName { get; set; }
         public int MaxWordPoints { get; set; }
         public int MaxBitPoints { get; set; }
@@ -389,7 +392,8 @@ namespace IPC.Plc.Drivers.Legacy.Mitsubishi
 
                 byte[] itemData = new byte[item.PointCount * 2];
                 Buffer.BlockCopy(data, byteOffset, itemData, 0, itemData.Length);
-                object decodedValue = McDataCodec.Decode(item.Request.DataType, itemData, item.Request.ElementCount);
+                object decodedValue = McDataCodec.Decode(item.Request.DataType, itemData, item.Request.ElementCount,
+                    item.Request.ElementOffset, context.StringEncoding);
                 return PlcBatchReadResult.FromSuccess(item.Request, new PlcReadResult(0, context.GetTypeName(item.Request.DataType), decodedValue));
             }
             catch (Exception ex)
@@ -421,7 +425,8 @@ namespace IPC.Plc.Drivers.Legacy.Mitsubishi
 
                 byte[] itemData = new byte[item.PointCount * 2];
                 Buffer.BlockCopy(data, byteOffset, itemData, 0, itemData.Length);
-                object decodedValue = McDataCodec.Decode(item.Request.DataType, itemData, item.Request.ElementCount);
+                object decodedValue = McDataCodec.Decode(item.Request.DataType, itemData, item.Request.ElementCount,
+                    item.Request.ElementOffset, context.StringEncoding);
                 return PlcBatchReadResult.FromSuccess(item.Request, new PlcReadResult(0, context.GetTypeName(item.Request.DataType), decodedValue));
             }
             catch (Exception ex)
@@ -460,7 +465,7 @@ namespace IPC.Plc.Drivers.Legacy.Mitsubishi
                 return (context.GetBitOffset(address) + request.ElementCount + 15) / 16;
             }
 
-            return McDataCodec.GetWordCount(request.DataType, request.ElementCount);
+            return McDataCodec.GetWordCount(request.DataType, request.ElementCount, request.ElementOffset);
         }
 
         private static int GetPointCount<TAddress>(
@@ -479,7 +484,7 @@ namespace IPC.Plc.Drivers.Legacy.Mitsubishi
                 return (context.GetBitOffset(address) + request.ElementCount + 15) / 16;
             }
 
-            return McDataCodec.GetWordCount(request.DataType, request.ElementCount);
+            return McDataCodec.GetWordCount(request.DataType, request.ElementCount, request.ElementOffset);
         }
 
         private static bool IsCommunicationException(Exception exception)

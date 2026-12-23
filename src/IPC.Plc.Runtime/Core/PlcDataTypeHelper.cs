@@ -28,8 +28,11 @@ namespace IPC.Plc.Communication.Core
     
     
     
+    /// <summary>提供标签类型判断、元素大小查询及强类型数组创建。 Classifies tags, reports element sizes and creates typed arrays.</summary>
     public static class PlcDataTypeHelper
     {
+        /// <summary>判断指定标签类型是否表示数组。 Tests whether the tag type represents an array.</summary>
+        /// <param name="dataType">标签的逻辑数据类型。 Logical tag data type.</param>
         public static bool IsArray(PlcDataType dataType)
         {
             return dataType == PlcDataType.BoolArray ||
@@ -48,6 +51,8 @@ namespace IPC.Plc.Communication.Core
                    dataType == PlcDataType.DiscreteInputArray;
         }
 
+        /// <summary>返回单个元素的标称字节数。字符串按 86 字节计算，协议实际布局可能不同。 Returns the nominal byte count per element, using 86 for strings. The wire layout can differ.</summary>
+        /// <param name="dataType">标签的逻辑数据类型。 Logical tag data type.</param>
         public static int GetElementSize(PlcDataType dataType)
         {
             switch (dataType)
@@ -96,6 +101,9 @@ namespace IPC.Plc.Communication.Core
             }
         }
 
+        /// <summary>按数组标签类型创建对应的 CLR 数组，标量类型会被拒绝。 Creates a CLR array for an array tag and rejects scalar types.</summary>
+        /// <param name="dataType">标签的逻辑数据类型。 Logical tag data type.</param>
+        /// <param name="length">数组中的元素数量。 Number of elements in the array.</param>
         public static Array CreateArray(PlcDataType dataType, int length)
         {
             switch (dataType)

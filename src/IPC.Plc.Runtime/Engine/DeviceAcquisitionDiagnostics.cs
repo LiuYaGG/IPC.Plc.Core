@@ -4,14 +4,58 @@ using GapKind = IPC.Runtime.Engine.AcquisitionTagWindow.GapKind;
 
 namespace IPC.Runtime.Engine;
 
+/// <summary>一批设备读取的范围、结果与耗时。 Address range, outcomes and duration of a read batch.</summary>
+/// <param name="TimestampUtc">记录时间，采用 UTC。 Time of the observation in UTC.</param>
+/// <param name="FirstAddress">本批次首个地址。 First address in the batch.</param>
+/// <param name="LastAddress">本批次最后一个地址。 Last address in the batch.</param>
+/// <param name="TagCount">涉及的标签数。 Number of tags in the batch.</param>
+/// <param name="RequestCount">本批次的读取请求数。 Read requests in this batch.</param>
+/// <param name="SuccessCount">成功读取的数量。 Number of successful reads.</param>
+/// <param name="FailedCount">失败的读取数量。 Number of failed reads.</param>
+/// <param name="DeferredCount">延后处理的数量。 Number of deferred reads.</param>
+/// <param name="ElapsedMs">批次耗时，单位为毫秒。 Batch duration in milliseconds.</param>
+/// <param name="Mode">本批次的读取方式。 Read mode used for the batch.</param>
 public sealed record AcquisitionBatch(DateTime TimestampUtc, string FirstAddress, string LastAddress,
     int TagCount, int RequestCount, int SuccessCount, int FailedCount, int DeferredCount, double? ElapsedMs, string Mode);
 
+/// <summary>设备采集过程中记录的诊断事件。 Diagnostic event captured during device polling.</summary>
+/// <param name="TimestampUtc">记录时间，采用 UTC。 Time of the observation in UTC.</param>
+/// <param name="Kind">事件类别。 Event category.</param>
+/// <param name="TagId">标签标识。 Tag identifier.</param>
+/// <param name="Address">相关设备地址，设备级事件可为空。 Associated address, optional for device events.</param>
+/// <param name="Message">采集事件的说明。 Description of the acquisition event.</param>
 public sealed record AcquisitionEvent(DateTime TimestampUtc, string Kind, string? TagId, string? Address, string Message);
 
+/// <summary>单个标签的限时采集跟踪记录。 Time-limited acquisition trace for a single tag.</summary>
+/// <param name="TagId">标签标识。 Tag identifier.</param>
+/// <param name="ExpiresUtc">跟踪到期时间，采用 UTC。 UTC time when the trace expires.</param>
+/// <param name="SampleUtc">最近一次跟踪的采样时间，采用 UTC。 UTC time of the latest traced sample.</param>
+/// <param name="QueueMs">读取前的排队时间，单位为毫秒。 Queue delay before reading in milliseconds.</param>
+/// <param name="ReadMs">设备读取耗时，单位为毫秒。 Device read duration in milliseconds.</param>
 public sealed record AcquisitionTrace(string TagId, DateTime ExpiresUtc, DateTime? SampleUtc = null,
     double? QueueMs = null, double? ReadMs = null);
 
+/// <summary>设备在观测窗口内的采集质量和延迟统计。 Acquisition quality and timing statistics for a device during the observation window.</summary>
+/// <param name="DeviceId">设备唯一标识。 Device identifier.</param>
+/// <param name="WindowSeconds">统计窗口长度，单位为秒。 Observation window length in seconds.</param>
+/// <param name="ToleranceMs">计算准时率使用的容差，单位为毫秒。 Tolerance for on-time samples in milliseconds.</param>
+/// <param name="ObservedSinceUtc">统计起始时间，采用 UTC。 Start of the observation interval in UTC.</param>
+/// <param name="Periods">设备配置的有效采集周期列表，单位为毫秒。 Configured effective scan periods in milliseconds.</param>
+/// <param name="Expected">观测窗口内应采集的次数。 Number of samples due in the observation window.</param>
+/// <param name="OnTime">在容差内按时完成的次数。 Samples completed within the allowed tolerance.</param>
+/// <param name="Late">超出准时容差的采样次数。 Samples completed beyond the timing tolerance.</param>
+/// <param name="Failed">读取失败的次数。 Number of failed reads.</param>
+/// <param name="Missed">错过的采样次数。 Number of missed sampling slots.</param>
+/// <param name="OnTimePercent">准时采样占应采样次数的百分比。 Percentage of expected samples completed on time.</param>
+/// <param name="MaxGapMs">最长采样间隔，单位为毫秒，缺少观测时为空。 Longest sampling gap in milliseconds, absent if unobserved.</param>
+/// <param name="P95GapMs">采样间隔的第 95 百分位数，单位为毫秒。 95th percentile of sampling gaps in milliseconds.</param>
+/// <param name="IsolatedCount">当前隔离的标签数。 Number of currently isolated tags.</param>
+/// <param name="Batches">近期批读记录。 Recent read batches.</param>
+/// <param name="Events">近期采集诊断事件。 Recent acquisition events.</param>
+/// <param name="Trace">当前有效的标签跟踪，无跟踪时为空。 Active tag trace, if any.</param>
+/// <param name="SlowTags">按所选规则排列的慢标签统计。 Slow tag statistics in the selected sort order.</param>
+/// <param name="ObservedAtUtc">生成统计结果的时间，采用 UTC。 Time the report was captured in UTC.</param>
+/// <param name="ConnectionIncidents">观测到的连接中断及恢复记录。 Observed connection outages and recoveries.</param>
 public sealed record DeviceAcquisitionReport(string DeviceId, int WindowSeconds, int ToleranceMs, DateTime ObservedSinceUtc,
     int[] Periods, long Expected, long OnTime, long Late, long Failed, long Missed, double? OnTimePercent,
     double? MaxGapMs, double? P95GapMs, int IsolatedCount, AcquisitionBatch[] Batches, AcquisitionEvent[] Events,

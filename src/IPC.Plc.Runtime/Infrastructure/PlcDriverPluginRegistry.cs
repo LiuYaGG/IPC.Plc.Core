@@ -26,6 +26,7 @@ using IPC.Plc.Communication.Core;
 
 namespace IPC.Plc.Communication.Infrastructure
 {
+    /// <summary>管理内置驱动、外部插件及其加载和信任策略。 Manages built-in drivers, external plug-ins, loading and trust policies.</summary>
     public static partial class PlcDriverPluginRegistry
     {
         private static readonly object SyncRoot = new object();
@@ -47,6 +48,8 @@ namespace IPC.Plc.Communication.Infrastructure
             RegisterBuiltIn(new VirtualPlcProtocolDriver());
         }
 
+        /// <summary>通过适配器注册旧版插件，替换同标识的注册项。 Registers a legacy plug-in through an adapter, replacing any registration with the same ID.</summary>
+        /// <param name="plugin">旧版驱动插件。传入 null 时不执行操作。 A legacy driver plug-in. A null value is ignored.</param>
         public static void Register(IPlcDriverPlugin? plugin)
         {
             if (plugin == null)
@@ -54,11 +57,15 @@ namespace IPC.Plc.Communication.Infrastructure
             Register(new LegacyPlcDriverPluginAdapter(plugin), string.Empty, true, false, new PlcDriverPluginManifest(), null);
         }
 
+        /// <summary>注册协议驱动，替换同标识的注册项。 Registers a protocol driver, replacing any registration with the same ID.</summary>
+        /// <param name="driver">协议驱动。传入 null 时不执行操作。 A protocol driver. A null value is ignored.</param>
         public static void Register(IProtocolDriver? driver)
         {
             Register(driver, string.Empty, true, false, new PlcDriverPluginManifest(), null);
         }
 
+        /// <summary>将协议驱动登记为内置驱动，并记录当前运行库版本。 Registers a built-in protocol driver with the current runtime version.</summary>
+        /// <param name="driver">协议驱动。传入 null 时不执行操作。 A protocol driver. A null value is ignored.</param>
         public static void RegisterBuiltIn(IProtocolDriver? driver)
         {
             PlcDriverPluginManifest manifest = new PlcDriverPluginManifest
@@ -68,6 +75,10 @@ namespace IPC.Plc.Communication.Infrastructure
             Register(driver, string.Empty, true, true, manifest, null);
         }
 
+        /// <summary>配置外部驱动的签名校验策略。已保存的策略文件优先。 Configures signature verification for external drivers. A saved policy file takes precedence.</summary>
+        /// <param name="requireSignature">是否要求外部驱动提供受信任的签名。 Whether external drivers must provide a trusted signature.</param>
+        /// <param name="trustedPublicKeyPem">PEM 格式的受信任公钥。留空时尝试读取公钥文件。 Trusted public key in PEM format. Leave blank to use the key file if available.</param>
+        /// <param name="trustStorePath">公钥文件路径，同时用于定位策略文件。 The public key file path, also used to locate the policy file.</param>
         public static void ConfigureTrustPolicy(bool requireSignature, string trustedPublicKeyPem, string trustStorePath = "")
         {
             lock (SyncRoot)
@@ -82,6 +93,9 @@ namespace IPC.Plc.Communication.Infrastructure
             }
         }
 
+        /// <summary>检查目录中的候选插件，无需加载驱动。 Inspects candidate plug-ins in a directory without loading the drivers.</summary>
+        /// <param name="directory">仅扫描此目录下的 DLL 文件。 The directory to scan for DLLs, excluding subdirectories.</param>
+        /// <returns>候选插件及其检查结果。目录不存在时返回空列表。 Candidates and inspection results, or an empty list if the directory does not exist.</returns>
         public static IList<PlcDriverPluginCandidate> DiscoverPlugins(string directory)
         {
             List<PlcDriverPluginCandidate> candidates = new List<PlcDriverPluginCandidate>();
@@ -96,6 +110,9 @@ namespace IPC.Plc.Communication.Infrastructure
             return candidates;
         }
 
+        /// <summary>读取插件清单并检查版本和签名，无需注册驱动。 Reads the plug-in manifest and checks version and signature without registering the driver.</summary>
+        /// <param name="assemblyPath">插件程序集的文件路径。 File path of the plug-in assembly.</param>
+        /// <returns>候选程序集的元数据、状态及错误信息。 Candidate assembly metadata, status and error details.</returns>
         public static PlcDriverPluginCandidate DiscoverPlugin(string assemblyPath)
         {
             PlcDriverPluginCandidate candidate = new PlcDriverPluginCandidate();
@@ -144,12 +161,17 @@ namespace IPC.Plc.Communication.Infrastructure
             return candidate;
         }
 
+        /// <summary>检查插件清单声明的版本范围是否兼容当前运行库。 Checks whether the version range in the plug-in manifest supports this runtime.</summary>
+        /// <param name="assemblyPath">插件程序集的文件路径。 File path of the plug-in assembly.</param>
+        /// <param name="errorMessage">版本不兼容时的原因。 Reason for version incompatibility, if any.</param>
+        /// <returns>版本要求满足时为 true。 True if the version requirements are met.</returns>
         public static bool ValidatePluginVersion(string assemblyPath, out string errorMessage)
         {
             PlcDriverPluginManifest manifest = LoadManifest(ResolveManifestPath(Path.GetFullPath(assemblyPath ?? string.Empty)));
             return ValidateVersion(manifest, out errorMessage);
         }
 
+        /// <summary>首次调用时扫描应用目录下的 Drivers 和 Plugins/Drivers 并加载插件。 Scans Drivers and Plugins/Drivers under the application directory and loads plug-ins on the first call.</summary>
         public static void LoadDefaultPlugins()
         {
             lock (SyncRoot)
@@ -165,6 +187,7 @@ namespace IPC.Plc.Communication.Infrastructure
             LoadPluginsFromDirectory(Path.Combine(baseDirectory, "Plugins", "Drivers"));
         }
 
+        /// <summary>重新扫描默认驱动目录并加载新增插件。 Rescans the default driver directories and loads newly discovered plug-ins.</summary>
         public static void RefreshDefaultPlugins()
         {
             string baseDirectory = AppDomain.CurrentDomain.BaseDirectory;
@@ -174,11 +197,16 @@ namespace IPC.Plc.Communication.Infrastructure
                 _defaultDirectoriesLoaded = true;
         }
 
+        /// <summary>加载目录中具有清单文件的插件。需要逐项结果时请使用 LoadPluginsFromDirectory。 Loads plug-ins with manifests from a directory. Use LoadPluginsFromDirectory for individual results.</summary>
+        /// <param name="directory">仅扫描此目录下的 DLL 文件。 The directory to scan for DLLs, excluding subdirectories.</param>
         public static void LoadFromDirectory(string directory)
         {
             LoadPluginsFromDirectory(directory);
         }
 
+        /// <summary>逐个尝试加载目录中具有清单文件的插件。 Attempts to load each plug-in with a manifest in the directory.</summary>
+        /// <param name="directory">仅扫描此目录下的 DLL 文件。 The directory to scan for DLLs, excluding subdirectories.</param>
+        /// <returns>每个尝试加载的插件对应一项结果。 One result per attempted plug-in load.</returns>
         public static IList<PlcDriverPluginLoadResult> LoadPluginsFromDirectory(string directory)
         {
             List<PlcDriverPluginLoadResult> results = new List<PlcDriverPluginLoadResult>();
@@ -200,6 +228,9 @@ namespace IPC.Plc.Communication.Infrastructure
             return results;
         }
 
+        /// <summary>校验版本和签名后加载插件。已加载的程序集复用现有注册项。 Checks version and signature before loading a plug-in. Existing registrations are reused for an assembly already loaded.</summary>
+        /// <param name="assemblyPath">插件程序集的文件路径。 File path of the plug-in assembly.</param>
+        /// <returns>加载状态、注册的驱动标识和错误信息。 Load status, registered driver IDs and any error details.</returns>
         public static PlcDriverPluginLoadResult LoadPlugin(string assemblyPath)
         {
             PlcDriverPluginLoadResult result = new PlcDriverPluginLoadResult();
@@ -280,6 +311,9 @@ namespace IPC.Plc.Communication.Infrastructure
             }
         }
 
+        /// <summary>通过驱动标识移除同一插件程序集注册的所有驱动。 Removes all drivers registered by the plug-in assembly containing the specified driver.</summary>
+        /// <param name="driverId">驱动的唯一标识。 The unique driver ID.</param>
+        /// <returns>成功移除外部插件时为 true。内置驱动无法卸载。 True when the external plug-in is removed. Built-in drivers cannot be unloaded.</returns>
         public static bool UnloadPlugin(string driverId)
         {
             if (string.IsNullOrWhiteSpace(driverId))
@@ -297,6 +331,9 @@ namespace IPC.Plc.Communication.Infrastructure
             return UnloadPluginAssembly(registration.AssemblyPath);
         }
 
+        /// <summary>移除插件程序集的全部注册项并释放加载会话。 Removes all registrations for a plug-in assembly and releases its load session.</summary>
+        /// <param name="assemblyPath">插件程序集的文件路径。 File path of the plug-in assembly.</param>
+        /// <returns>找到并移除加载会话时为 true。 True if a load session was found and removed.</returns>
         public static bool UnloadPluginAssembly(string assemblyPath)
         {
             if (string.IsNullOrWhiteSpace(assemblyPath))
@@ -319,6 +356,9 @@ namespace IPC.Plc.Communication.Infrastructure
             return true;
         }
 
+        /// <summary>根据当前驱动文件和清单生成待签名内容。 Prepares the signing payload from the current driver file and its manifest.</summary>
+        /// <param name="driverId">驱动的唯一标识。 The unique driver ID.</param>
+        /// <returns>程序集摘要、待签名内容及已配置的受信任公钥。 The assembly digest, signing payload and configured trusted public key.</returns>
         public static PlcDriverSigningInfo PrepareDriverSigning(string driverId)
         {
             lock (SyncRoot)
@@ -336,12 +376,18 @@ namespace IPC.Plc.Communication.Infrastructure
             }
         }
 
+        /// <summary>查询当前的驱动签名校验设置。 Queries the current driver signature verification settings.</summary>
+        /// <returns>签名要求及公钥配置状态。 Signature requirement and public key configuration status.</returns>
         public static PlcDriverTrustPolicy GetDriverTrustPolicy()
         {
             lock (SyncRoot)
                 return new PlcDriverTrustPolicy { RequireSignature = _requireSignature, PublicKeyConfigured = !string.IsNullOrWhiteSpace(_trustedPublicKeyPem) };
         }
 
+        /// <summary>保存驱动签名要求并更新当前策略。 Saves the driver signature requirement and updates the active policy.</summary>
+        /// <param name="requireSignature">是否要求外部驱动提供受信任的签名。 Whether external drivers must provide a trusted signature.</param>
+        /// <returns>更新后的信任策略。 The updated trust policy.</returns>
+        /// <exception cref="InvalidOperationException">尚未配置公钥文件路径。 No public key file path has been configured.</exception>
         public static PlcDriverTrustPolicy SaveDriverTrustPolicy(bool requireSignature)
         {
             lock (SyncRoot)
@@ -361,6 +407,9 @@ namespace IPC.Plc.Communication.Infrastructure
             }
         }
 
+        /// <summary>核对驱动文件摘要并验证签名，通过后更新驱动清单。 Checks the driver file digest and verifies the signature before updating the driver manifest.</summary>
+        /// <param name="driverId">驱动的唯一标识。 The unique driver ID.</param>
+        /// <param name="request">驱动文件摘要、公钥、签名及签名人信息。 The driver file digest, public key, signature and signer details.</param>
         public static void ApplyDriverSignature(string driverId, PlcDriverSigningRequest request)
         {
             if (request == null || string.IsNullOrWhiteSpace(request.PublicKeyPem) || string.IsNullOrWhiteSpace(request.Signature) ||
@@ -451,6 +500,8 @@ namespace IPC.Plc.Communication.Infrastructure
             return candidates;
         }
 
+        /// <summary>列出已注册的驱动及发现但尚未加载的候选插件。 Lists registered drivers and discovered plug-ins that have yet to load.</summary>
+        /// <returns>含加载和签名状态的驱动清单。 Driver inventory including load and signature status.</returns>
         public static IList<PlcDriverPluginInfo> GetDriverInventory()
         {
             var drivers = GetRegisteredDrivers();
@@ -478,6 +529,8 @@ namespace IPC.Plc.Communication.Infrastructure
             finally { if (File.Exists(temporary)) File.Delete(temporary); }
         }
 
+        /// <summary>从内置及策略允许的驱动程序集中读取设备模板。 Reads embedded device templates from built-in and permitted driver assemblies.</summary>
+        /// <returns>各程序集提供的 JSON 模板目录。 JSON template catalogs supplied by the assemblies.</returns>
         public static IReadOnlyList<string> GetDeviceTemplateCatalogs()
         {
             Assembly[] assemblies;
@@ -501,6 +554,8 @@ namespace IPC.Plc.Communication.Infrastructure
             driver.SignatureStatus is not ("Invalid" or "HashMismatch") &&
             (!_requireSignature || driver.SignatureStatus is "Trusted" or "UpgradeTrusted");
 
+        /// <summary>列出当前已注册的驱动。 Lists the currently registered drivers.</summary>
+        /// <returns>包含协议、版本和加载信息的驱动列表。 Driver details including protocol, version and load information.</returns>
         public static IList<PlcDriverPluginInfo> GetRegisteredDrivers()
         {
             lock (SyncRoot)
@@ -532,6 +587,10 @@ namespace IPC.Plc.Communication.Infrastructure
             }
         }
 
+        /// <summary>检查找到的外部驱动是否满足当前签名策略。 Checks whether a matching external driver meets the current signature policy.</summary>
+        /// <param name="options">目标设备的连接和驱动配置。 Connection and driver settings for the target device.</param>
+        /// <param name="protocol">未指定驱动标识时用于查找驱动的协议。 Protocol used to locate a driver when no driver ID is given.</param>
+        /// <exception cref="PlcProtocolException">已注册的外部驱动未通过策略检查。 The registered external driver failed the policy check.</exception>
         public static void EnsureDriverAllowed(PlcConnectionOptions? options, PlcProtocol protocol)
         {
             lock (SyncRoot)
@@ -551,6 +610,9 @@ namespace IPC.Plc.Communication.Infrastructure
             catch (PlcProtocolException) { return false; }
         }
 
+        /// <summary>查找插件驱动执行本地诊断时使用的资源标识。 Looks up the resource key used by a plug-in driver for local diagnostics.</summary>
+        /// <param name="options">目标设备的连接和驱动配置。 Connection and driver settings for the target device.</param>
+        /// <returns>诊断资源标识，驱动未提供可用资源时为 null。 The diagnostic resource key, or null if the driver provides no usable resource.</returns>
         public static string? GetLocalDiagnosticResourceKey(PlcConnectionOptions options)
         {
             if (options.Protocol != PlcProtocol.Plugin || string.IsNullOrWhiteSpace(options.DriverId)) return null;
@@ -570,6 +632,10 @@ namespace IPC.Plc.Communication.Infrastructure
             return $"local|{driverId.Length}:{driverId}|{id}";
         }
 
+        /// <summary>尝试通过匹配的驱动创建客户端。 Attempts to create a client through a matching driver.</summary>
+        /// <param name="options">目标设备的连接和驱动配置。 Connection and driver settings for the target device.</param>
+        /// <param name="client">成功时为新客户端，未匹配时为 null。 The new client on success, or null when no driver matches.</param>
+        /// <returns>成功创建客户端时为 true。 True if a client was created.</returns>
         public static bool TryCreateClient(PlcConnectionOptions options, out IPlcClient? client)
         {
             client = null;
@@ -604,6 +670,14 @@ namespace IPC.Plc.Communication.Infrastructure
             return true;
         }
 
+        /// <summary>尝试使用对应驱动校验点位定义。 Attempts to validate a tag definition using the matching driver.</summary>
+        /// <param name="options">目标设备的连接和驱动配置。 Connection and driver settings for the target device.</param>
+        /// <param name="address">待校验的点位地址。 The tag address to validate.</param>
+        /// <param name="dataType">配置的 PLC 数据类型。 The configured PLC data type.</param>
+        /// <param name="elementCount">点位的元素数量或字符串容量。 The element count or string capacity of the tag.</param>
+        /// <param name="elementOffset">相对地址的起始元素偏移，从 0 开始。 The zero-based element offset from the address.</param>
+        /// <param name="result">校验结论及错误信息。 The validation result and any error details.</param>
+        /// <returns>找到并调用校验器时为 true。点位是否有效请查看 result。 True if a validator ran. Inspect result to determine tag validity.</returns>
         public static bool TryValidateTag(
             PlcConnectionOptions options,
             string address,
@@ -617,6 +691,15 @@ namespace IPC.Plc.Communication.Infrastructure
             return TryValidateTag(options, options.Protocol, address, dataType, elementCount, elementOffset, out result);
         }
 
+        /// <summary>尝试使用对应驱动校验点位定义。 Attempts to validate a tag definition using the matching driver.</summary>
+        /// <param name="options">目标设备的连接和驱动配置。 Connection and driver settings for the target device.</param>
+        /// <param name="protocol">未指定驱动标识时用于查找驱动的协议。 Protocol used to locate a driver when no driver ID is given.</param>
+        /// <param name="address">待校验的点位地址。 The tag address to validate.</param>
+        /// <param name="dataType">配置的 PLC 数据类型。 The configured PLC data type.</param>
+        /// <param name="elementCount">点位的元素数量或字符串容量。 The element count or string capacity of the tag.</param>
+        /// <param name="elementOffset">相对地址的起始元素偏移，从 0 开始。 The zero-based element offset from the address.</param>
+        /// <param name="result">校验结论及错误信息。 The validation result and any error details.</param>
+        /// <returns>找到并调用校验器时为 true。点位是否有效请查看 result。 True if a validator ran. Inspect result to determine tag validity.</returns>
         public static bool TryValidateTag(
             PlcConnectionOptions options,
             PlcProtocol protocol,
@@ -649,6 +732,10 @@ namespace IPC.Plc.Communication.Infrastructure
             return true;
         }
 
+        /// <summary>尝试获取匹配驱动声明的客户端能力。 Looks up the client capabilities advertised by the matching driver.</summary>
+        /// <param name="options">目标设备的连接和驱动配置。 Connection and driver settings for the target device.</param>
+        /// <param name="capabilities">驱动能力的副本。未匹配时使用连接协议的默认能力。 A copy of driver capabilities, falling back to the connection protocol defaults if unmatched.</param>
+        /// <returns>从已注册驱动取得能力信息时为 true。 True when capabilities came from a registered driver.</returns>
         public static bool TryGetCapabilities(PlcConnectionOptions options, out PlcClientCapabilities capabilities)
         {
             if (options == null)
@@ -656,6 +743,11 @@ namespace IPC.Plc.Communication.Infrastructure
             return TryGetCapabilities(options, options.Protocol, out capabilities);
         }
 
+        /// <summary>尝试获取匹配驱动声明的客户端能力。 Looks up the client capabilities advertised by the matching driver.</summary>
+        /// <param name="options">目标设备的连接和驱动配置。 Connection and driver settings for the target device.</param>
+        /// <param name="protocol">未指定驱动标识时用于查找驱动的协议。 Protocol used to locate a driver when no driver ID is given.</param>
+        /// <param name="capabilities">驱动能力的副本。未匹配时使用连接协议的默认能力。 A copy of driver capabilities, falling back to the connection protocol defaults if unmatched.</param>
+        /// <returns>从已注册驱动取得能力信息时为 true。 True when capabilities came from a registered driver.</returns>
         public static bool TryGetCapabilities(
             PlcConnectionOptions options,
             PlcProtocol protocol,

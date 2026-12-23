@@ -5,10 +5,7 @@ using System.IO;
 
 namespace IPC.Plc.Communication.Cip
 {
-    /// <summary>
-    /// 表示通用 EtherNet/IP CIP 对象地址。
-    /// 格式为 @Class/Instance/Attribute[/Member]，每段支持十进制或 0x 十六进制。
-    /// </summary>
+    /// <summary>表示 @Class/Instance/Attribute[/Member] 格式的 CIP 对象地址，各段可用十进制或 0x 十六进制。 Represents a CIP object address in @Class/Instance/Attribute[/Member] format with decimal or 0x hexadecimal segments.</summary>
     public sealed class CipExplicitAddress
     {
         private CipExplicitAddress(uint classId, uint instanceId, uint attributeId, uint? memberId)
@@ -19,16 +16,24 @@ namespace IPC.Plc.Communication.Cip
             MemberId = memberId;
         }
 
+        /// <summary>获取目标 CIP 对象的类编号。 Gets the target CIP object class identifier.</summary>
         public uint ClassId { get; }
+        /// <summary>获取类中的实例编号。 Gets the instance identifier within the class.</summary>
         public uint InstanceId { get; }
+        /// <summary>获取要访问的属性编号。 Gets the identifier of the attribute to access.</summary>
         public uint AttributeId { get; }
+        /// <summary>获取属性中的成员编号，访问整个属性时为空。 Gets the member identifier within the attribute, or null for the entire attribute.</summary>
         public uint? MemberId { get; }
 
+        /// <summary>检查去除前导空白后的地址是否以 @ 开头。 Checks whether the address starts with @ after leading whitespace is removed.</summary>
+        /// <param name="address">以 @ 开头的 CIP 对象地址。 CIP object address starting with @.</param>
         public static bool IsExplicit(string address)
         {
             return !string.IsNullOrWhiteSpace(address) && address.TrimStart().StartsWith("@", StringComparison.Ordinal);
         }
 
+        /// <summary>将 @Class/Instance/Attribute[/Member] 解析为 CIP 对象路径。 Parses @Class/Instance/Attribute[/Member] as a CIP object path.</summary>
+        /// <param name="address">以 @ 开头的 CIP 对象地址。 CIP object address starting with @.</param>
         public static CipExplicitAddress Parse(string address)
         {
             string normalized = (address ?? string.Empty).Trim();
@@ -46,6 +51,8 @@ namespace IPC.Plc.Communication.Cip
             return new CipExplicitAddress(classId, instanceId, attributeId, memberId);
         }
 
+        /// <summary>编码类、实例、属性和可选成员的逻辑路径段，并补齐到字边界。 Encodes the logical class, instance, attribute and optional member segments with word alignment.</summary>
+        /// <returns>按逻辑段顺序排列的路径字节。 Path bytes in logical segment order.</returns>
         public byte[] EncodePath()
         {
             using MemoryStream stream = new MemoryStream();
@@ -59,6 +66,7 @@ namespace IPC.Plc.Communication.Cip
             return stream.ToArray();
         }
 
+        /// <summary>返回以 @ 开头且各段为十进制的对象地址。 Returns the object address with an @ prefix and decimal path segments.</summary>
         public override string ToString()
         {
             string value = "@" + ClassId.ToString(CultureInfo.InvariantCulture) +

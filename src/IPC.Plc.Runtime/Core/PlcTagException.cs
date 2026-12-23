@@ -28,13 +28,19 @@ namespace IPC.Plc.Communication.Core
     
     
     
+    /// <summary>表示特定标签的访问或数据错误，可单独隔离该点位。 Reports an access or data error that can be isolated to a single tag.</summary>
     public class PlcTagException : Exception
     {
+        /// <summary>使用标签错误信息创建异常。 Creates an exception with a tag-specific error message.</summary>
+        /// <param name="message">失败或延后的原因。 Reason for failure or deferral.</param>
         public PlcTagException(string message)
             : base(message)
         {
         }
 
+        /// <summary>保留标签错误信息及导致失败的内部异常。 Preserves the tag error message and underlying exception.</summary>
+        /// <param name="message">失败或延后的原因。 Reason for failure or deferral.</param>
+        /// <param name="innerException">导致此错误的底层异常。 Underlying exception that caused the error.</param>
         public PlcTagException(string message, Exception innerException)
             : base(message, innerException)
         {

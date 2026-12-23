@@ -19,8 +19,10 @@ using System;
 
 namespace IPC.Runtime.Resilience;
 
+/// <summary>熔断阈值、等待时间和降级策略。 Circuit breaker thresholds, delay and fallback policy.</summary>
 public sealed class CircuitBreakerOptions
 {
+    /// <summary>默认启用熔断，连续失败 5 次后暂停 30 秒。 Enables protection by default with a 30-second break after five consecutive failures.</summary>
     public CircuitBreakerOptions()
     {
         Enabled = true;
@@ -30,12 +32,18 @@ public sealed class CircuitBreakerOptions
         DegradedMode = "Skip";
     }
 
+    /// <summary>是否启用熔断保护。 Whether circuit breaker protection is enabled.</summary>
     public bool Enabled { get; set; }
+    /// <summary>触发熔断所需的连续失败次数。 Consecutive failures required to open the circuit.</summary>
     public int FailureThreshold { get; set; }
+    /// <summary>半开时恢复闭合所需的连续成功次数。 Consecutive successes required to close a half-open circuit.</summary>
     public int SuccessThreshold { get; set; }
+    /// <summary>熔断后再次尝试前的等待秒数。 Seconds to wait before trying again after a trip.</summary>
     public int BreakDurationSeconds { get; set; }
+    /// <summary>熔断期间的降级处理方式。 Fallback behavior while the circuit is open.</summary>
     public string DegradedMode { get; set; }
 
+    /// <summary>复制当前熔断器配置。 Copies the current circuit breaker settings.</summary>
     public CircuitBreakerOptions Clone()
     {
         return new CircuitBreakerOptions
@@ -48,6 +56,7 @@ public sealed class CircuitBreakerOptions
         };
     }
 
+    /// <summary>返回校正了阈值和等待时间的配置副本。 Returns a copy with bounded thresholds and break duration.</summary>
     public CircuitBreakerOptions Normalize()
     {
         return new CircuitBreakerOptions

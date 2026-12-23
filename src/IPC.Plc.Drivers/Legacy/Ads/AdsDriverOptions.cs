@@ -9,6 +9,8 @@ namespace IPC.Plc.Communication.Ads
     internal sealed class AdsDriverOptions
     {
         public string AmsNetId { get; private set; } = string.Empty;
+        public bool Direct { get; private set; }
+        public string LocalAmsNetId { get; private set; } = string.Empty;
         public int AdsPort { get; private set; } = 851;
         public int StringLength { get; private set; } = 80;
         public int MaxBatchItems { get; private set; } = 100;
@@ -18,17 +20,28 @@ namespace IPC.Plc.Communication.Ads
             AdsDriverOptions options = new AdsDriverOptions();
             if (!string.IsNullOrWhiteSpace(connection.DriverOptionsJson))
             {
-                try
+                using JsonDocument document = JsonDocument.Parse(connection.DriverOptionsJson);
+                JsonElement root = document.RootElement;
+                if (root.ValueKind != JsonValueKind.Object) throw new FormatException("ADS 驱动配置需要 JSON 对象。");
+                foreach (var setting in root.EnumerateObject())
                 {
-                    using JsonDocument document = JsonDocument.Parse(connection.DriverOptionsJson);
-                    JsonElement root = document.RootElement;
-                    options.AmsNetId = GetString(root, "amsNetId", options.AmsNetId);
-                    options.AdsPort = GetInt32(root, "adsPort", options.AdsPort, 1, 65535);
-                    options.StringLength = GetInt32(root, "adsStringLength", options.StringLength, 1, 4096);
-                    options.MaxBatchItems = GetInt32(root, "adsMaxBatchItems", options.MaxBatchItems, 1, 500);
-                }
-                catch (JsonException)
-                {
+                    var value = setting.Value;
+                    switch (setting.Name.ToLowerInvariant())
+                    {
+                        case "adstransport":
+                            options.Direct = value.GetString()?.Trim().ToUpperInvariant() switch
+                            {
+                                "DIRECT" => true,
+                                "ROUTER" or "" or null => false,
+                                _ => throw new FormatException("adsTransport 只支持 Router 或 Direct。")
+                            };
+                            break;
+                        case "amsnetid": options.AmsNetId = value.GetString()?.Trim() ?? string.Empty; break;
+                        case "localamsnetid": options.LocalAmsNetId = value.GetString()?.Trim() ?? string.Empty; break;
+                        case "adsport": options.AdsPort = Number(setting, 851, 65535); break;
+                        case "adsstringlength": options.StringLength = Number(setting, 80, 4096); break;
+                        case "adsmaxbatchitems": options.MaxBatchItems = Number(setting, 100, 500); break;
+                    }
                 }
             }
 
@@ -42,22 +55,14 @@ namespace IPC.Plc.Communication.Ads
             return options;
         }
 
-        private static string GetString(JsonElement root, string name, string fallback)
+        private static int Number(JsonProperty setting, int fallback, int max)
         {
-            return root.ValueKind == JsonValueKind.Object &&
-                   root.TryGetProperty(name, out JsonElement value) &&
-                   value.ValueKind == JsonValueKind.String
-                ? value.GetString() ?? fallback
-                : fallback;
-        }
-
-        private static int GetInt32(JsonElement root, string name, int fallback, int min, int max)
-        {
-            if (root.ValueKind != JsonValueKind.Object ||
-                !root.TryGetProperty(name, out JsonElement value) ||
-                !value.TryGetInt32(out int result))
-                return fallback;
-            return Math.Clamp(result, min, max);
+            string value = setting.Value.ToString().Trim();
+            if (value.Length == 0) return fallback;
+            if (!int.TryParse(value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int result) ||
+                result < 1 || result > max)
+                throw new FormatException($"{setting.Name} 应为 1 到 {max} 之间的整数。");
+            return result;
         }
     }
 }

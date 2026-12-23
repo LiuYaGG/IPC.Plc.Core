@@ -22,10 +22,18 @@ namespace IPC.Plc.Communication.OmronFins
         public int MaxGapWords { get; private set; } = 4;
         public int MaxEmBank { get; private set; } = 0x18;
         public int UdpReadRetries { get; private set; } = 1;
+        public System.Text.Encoding StringEncoding { get; private set; } = System.Text.Encoding.ASCII;
         public FinsDataFormat? DataFormat { get; private set; }
 
         public FinsDataFormat ResolveDataFormat(PlcWordOrder legacyWordOrder) =>
-            DataFormat ?? (legacyWordOrder == PlcWordOrder.LowWordFirst ? FinsDataFormat.CDAB : FinsDataFormat.ABCD);
+            DataFormat ?? (legacyWordOrder switch
+            {
+                PlcWordOrder.ABCD => FinsDataFormat.ABCD,
+                PlcWordOrder.CDAB => FinsDataFormat.CDAB,
+                PlcWordOrder.BADC => FinsDataFormat.BADC,
+                PlcWordOrder.DCBA => FinsDataFormat.DCBA,
+                _ => throw new ArgumentOutOfRangeException(nameof(legacyWordOrder))
+            });
 
         public bool IsNjNx => ControllerProfile.Equals("NJ/NX", StringComparison.OrdinalIgnoreCase);
 
@@ -43,6 +51,7 @@ namespace IPC.Plc.Communication.OmronFins
             {
                 using JsonDocument document = JsonDocument.Parse(connection.DriverOptionsJson);
                 JsonElement root = document.RootElement;
+                options.StringEncoding = PlcStringEncoding.Resolve(connection, System.Text.Encoding.ASCII);
                 options.ControllerProfile = GetString(root, "controllerProfile", options.ControllerProfile);
                 options.SourceNetwork = GetByte(root, "sourceNetwork", options.SourceNetwork, 0, 127);
                 options.DestinationNetwork = GetByte(root, "network", options.DestinationNetwork, 0, 127);

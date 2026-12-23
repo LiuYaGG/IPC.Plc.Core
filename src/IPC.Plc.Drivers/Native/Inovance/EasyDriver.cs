@@ -4,9 +4,14 @@ using IPC.Plc.Communication.Core;
 
 namespace IPC.Plc.Drivers.Native.Inovance;
 
+/// <summary>Inovance Easy Ethernet TCP 协议驱动，提供客户端工厂和标签校验。 Driver for Inovance Easy Ethernet TCP with client creation and tag validation.</summary>
 public sealed class EasyDriver() : NativeBlockDriver("native.inovance-easy", "Inovance Easy Ethernet TCP", 5000)
 {
+    /// <summary>获取用于筛选各类型地址示例的候选地址。 Gets candidate addresses used to select examples for each data type.</summary>
     protected override string[] AddressExamples => ["M0", "D100"];
+    /// <summary>为指定设备构造网络客户端。 Creates a network client for the specified device.</summary>
+    /// <param name="options">设备连接参数。 Device connection settings.</param>
+    /// <returns>使用指定配置的新客户端。 A new client configured with the supplied settings.</returns>
     protected override NativeTcpClient CreateTcpClient(PlcConnectionOptions options) => new EasyClient(options);
     private protected override NativeReadRange Parse(string address, PlcDataType type, int count, int offset) =>
         EasyClient.Address(address, type, count, offset);

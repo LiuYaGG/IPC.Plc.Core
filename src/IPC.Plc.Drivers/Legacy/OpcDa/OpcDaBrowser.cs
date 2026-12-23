@@ -35,6 +35,7 @@ namespace IPC.Plc.Communication.OpcDa
     
     
     
+    /// <summary>在 Windows 上通过 COM 浏览 OPC DA 服务器地址空间。 Browses the OPC DA server address space using COM on Windows.</summary>
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     public sealed class OpcDaBrowser : IDisposable
     {
@@ -50,11 +51,16 @@ namespace IPC.Plc.Communication.OpcDa
         private object _serverObject;
         private IOPCBrowseServerAddressSpace _browser;
 
+        /// <summary>使用目标服务器配置初始化 OPC DA 浏览器。 Initializes the OPC DA browser with the target server settings.</summary>
+        /// <param name="options">设备连接参数。 Device connection settings.</param>
         public OpcDaBrowser(PlcConnectionOptions options)
         {
             _options = options ?? new PlcConnectionOptions();
         }
 
+        /// <summary>浏览 OPC DA 的层次或平面地址空间。 Browses the hierarchical or flat OPC DA address space.</summary>
+        /// <param name="maxItems">最多返回的项目数，非正值使用默认上限 5000。 Maximum number of items. A nonpositive value selects the default limit of 5000.</param>
+        /// <returns>最多包含指定数量的浏览项。 Browse items up to the requested limit.</returns>
         public IList<OpcDaBrowseItem> Browse(int maxItems)
         {
             Connect();
@@ -73,6 +79,7 @@ namespace IPC.Plc.Communication.OpcDa
             return items;
         }
 
+        /// <summary>释放 OPC DA 浏览器及服务器的 COM 对象。 Releases the OPC DA browser and server COM objects.</summary>
         public void Dispose()
         {
             ReleaseComObject(ref _browser);

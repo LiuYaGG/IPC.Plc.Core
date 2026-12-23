@@ -6,7 +6,7 @@ namespace IPC.Runtime.Engine
     /// <summary>
     /// Fixed-memory latency samples. Percentiles describe the most recent N valid
     /// observations, not a time window or a promise about every individual device.
-    /// </summary>
+    /// 固定容量的延迟统计，百分位数仅描述近期有效样本。</summary>
     internal sealed class AcquisitionLatencyMetrics
     {
         private readonly object _syncRoot = new object();

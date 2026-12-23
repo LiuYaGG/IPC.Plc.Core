@@ -6,9 +6,15 @@ using IPC.Plc.Communication.Core;
 namespace IPC.Plc.Drivers.Native.Robots;
 
 // FANUC's HMI server publishes the robot's $SNPX_ASG table as one-based %R words over SRTP.
+/// <summary>FANUC R-30i HMI (SNPX mapping / SRTP) 协议驱动，提供客户端工厂和标签校验。 Driver for FANUC R-30i HMI (SNPX mapping / SRTP) with client creation and tag validation.</summary>
 public sealed class FanucHmiDriver() : RobotDriver("native.fanuc-hmi", "FANUC R-30i HMI (SNPX mapping / SRTP)", 18245, NetworkTransport.Tcp, true)
 {
+    /// <summary>按连接配置创建客户端，使用前需建立连接。 Creates a client from the connection settings. Connect it before use.</summary>
+    /// <param name="o">设备连接参数。 Device connection settings.</param>
+    /// <returns>使用指定配置的新客户端。 A new client configured with the supplied settings.</returns>
     public override IPlcClient CreateClient(PlcConnectionOptions o) => new FanucHmiSession(o, this);
+    /// <summary>按标签类型返回可用的地址示例。 Returns available sample addresses keyed by tag type.</summary>
+    /// <returns>已提供示例的数据类型到地址的映射。 Address map for data types with available examples.</returns>
     public override IReadOnlyDictionary<PlcDataType, string> GetTagAddressExamples() => new Dictionary<PlcDataType, string>
     {
         [PlcDataType.Int16] = "%R1",

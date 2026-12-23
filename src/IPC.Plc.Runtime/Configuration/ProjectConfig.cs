@@ -29,8 +29,10 @@ namespace IPC.Runtime.Configuration
     
     
     
+    /// <summary>采集工程的通道和设备配置。 Channel and device definitions for an acquisition project.</summary>
     public sealed class ProjectConfig
     {
+        /// <summary>生成工程标识并初始化空的通道和设备列表。 Generates a project ID and initializes empty channel and device lists.</summary>
         public ProjectConfig()
         {
             ProjectId = Guid.NewGuid().ToString("N");
@@ -39,9 +41,13 @@ namespace IPC.Runtime.Configuration
             Devices = new List<DeviceConfig>();
         }
 
+        /// <summary>工程的唯一标识。 Unique project identifier.</summary>
         public string ProjectId { get; set; }
+        /// <summary>工程显示名称。 Project display name.</summary>
         public string Name { get; set; }
+        /// <summary>工程定义的采集通道。 Acquisition channels defined in the project.</summary>
         public List<ChannelConfig> Channels { get; set; }
+        /// <summary>工程内的全部设备，通过 ChannelId 关联通道。 All devices in the project, linked to channels by ChannelId.</summary>
         public List<DeviceConfig> Devices { get; set; }
     }
 }

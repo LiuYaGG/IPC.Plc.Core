@@ -5,6 +5,8 @@ namespace IPC.Plc.Drivers.Mqtt.Sparkplug;
 
 public static partial class SparkplugPayloadDecoder
 {
+    /// <summary>将 Protobuf 消息字节解析为 Sparkplug B 消息体。 Parses Protobuf bytes into a Sparkplug B payload.</summary>
+    /// <param name="bytes">Sparkplug B 消息的 Protobuf 字节。 Protobuf bytes of the Sparkplug B payload.</param>
     public static SparkplugPayload Decode(ReadOnlySpan<byte> bytes)
     {
         SparkplugPayload payload = new SparkplugPayload();

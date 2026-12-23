@@ -70,6 +70,8 @@ namespace IPC.Plc.Communication.ModbusTcp
                     return PlcDataType.Coil;
                 case PlcDataType.DiscreteInputArray:
                     return PlcDataType.DiscreteInput;
+                case PlcDataType.ByteArray:
+                    return PlcDataType.Byte;
                 case PlcDataType.Int16Array:
                     return PlcDataType.Int16;
                 case PlcDataType.UInt16Array:
@@ -91,8 +93,10 @@ namespace IPC.Plc.Communication.ModbusTcp
             }
         }
 
-        public static int GetRegisterCount(PlcDataType dataType, int elementCount)
+        public static int GetRegisterCount(PlcDataType dataType, int elementCount, int elementOffset = 0)
         {
+            if (PlcWordBytes.IsByteType(dataType))
+                return PlcWordBytes.WordCount(elementCount, elementOffset);
             if (dataType == PlcDataType.String)
                 return checked((int)(((long)GetStringByteCount(elementCount) + 1) / 2));
 
@@ -110,13 +114,22 @@ namespace IPC.Plc.Communication.ModbusTcp
 
         public static int GetRegisterOffset(PlcDataType dataType, int elementOffset)
         {
+            if (dataType == PlcDataType.Byte && elementOffset != 0)
+                throw new ArgumentException("Byte 不支持元素偏移，访问指定字节请使用 ByteArray。", nameof(elementOffset));
             if (!PlcDataTypeHelper.IsArray(dataType))
                 return 0;
+            if (dataType == PlcDataType.ByteArray)
+            {
+                if (elementOffset < 0) throw new ArgumentOutOfRangeException(nameof(elementOffset));
+                return elementOffset / 2;
+            }
             return GetRegisterCount(GetScalarType(dataType), elementOffset);
         }
 
-        public static object DecodeRegisters(PlcDataType dataType, byte[] data, int count, ModbusDataFormat format = ModbusDataFormat.ABCD)
+        public static object DecodeRegisters(PlcDataType dataType, byte[] data, int count, ModbusDataFormat format = ModbusDataFormat.ABCD, int elementOffset = 0, Encoding? stringEncoding = null)
         {
+            if (PlcWordBytes.IsByteType(dataType))
+                return PlcWordBytes.Decode(dataType, data, count, elementOffset);
             data = ModbusRegisterFormat.Transform(data, dataType, format);
             switch (dataType)
             {
@@ -148,7 +161,7 @@ namespace IPC.Plc.Communication.ModbusTcp
                     Require(data, 8);
                     return ReadDouble(data, 0);
                 case PlcDataType.String:
-                    return DecodeString(data, count);
+                    return PlcStringEncoding.DecodeRegisterString(data, GetStringByteCount(count), stringEncoding ?? Encoding.ASCII);
                 case PlcDataType.BoolArray:
                     return DecodeRegisterBoolArray(data, 0, count);
                 case PlcDataType.Int16Array:
@@ -198,6 +211,8 @@ namespace IPC.Plc.Communication.ModbusTcp
 
         private static byte[] EncodeRegistersCore(PlcDataType dataType, string text)
         {
+            if (PlcWordBytes.IsByteType(dataType))
+                return PlcWordBytes.Encode(dataType, SplitValues(text));
             switch (dataType)
             {
                 case PlcDataType.Bool:
@@ -335,16 +350,6 @@ namespace IPC.Plc.Communication.ModbusTcp
             int length = Math.Min(bytes.Length, result.Length);
             Buffer.BlockCopy(bytes, 0, result, 0, length);
             return result;
-        }
-
-        private static string DecodeString(byte[] data, int maxBytes)
-        {
-            int limit = GetStringByteCount(maxBytes);
-            Require(data, limit);
-            int length = 0;
-            while (length < limit && data[length] != 0)
-                length++;
-            return Encoding.ASCII.GetString(data, 0, length);
         }
 
         private static int GetStringByteCount(int requestedLength)

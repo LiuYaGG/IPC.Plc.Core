@@ -6,8 +6,14 @@ using IPC.Plc.Communication.Core;
 
 namespace IPC.Plc.Communication.Cip
 {
+    /// <summary>编解码 CIP 显式消息中的对象属性值。 Encodes and decodes CIP object attributes in explicit messages.</summary>
     public static class CipExplicitDataCodec
     {
+        /// <summary>从 CIP 属性响应中解码指定范围的元素。 Decodes the requested element range from a CIP attribute response.</summary>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="data">要解码的原始数据。 Raw data to decode.</param>
+        /// <param name="elementCount">元素数量，字符串使用配置的容量。 Element count, or configured capacity for a string.</param>
+        /// <param name="elementOffset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
         public static PlcReadResult Decode(
             PlcDataType dataType,
             byte[] data,
@@ -43,6 +49,10 @@ namespace IPC.Plc.Communication.Cip
             return new PlcReadResult(typeCode, CipTypeCodes.ToName(typeCode), value);
         }
 
+        /// <summary>为 Set_Attribute_Single 编码完整属性，偏移量必须为零。 Encodes an entire attribute for Set_Attribute_Single. The offset must be zero.</summary>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="valueText">待写入值的文本表示。 Text representation of the value to write.</param>
+        /// <param name="elementOffset">完整属性写入必须传 0。 Must be zero for a full attribute write.</param>
         public static byte[] Encode(PlcDataType dataType, string valueText, int elementOffset)
         {
             PlcTemporal.EnsureSupported(PlcProtocol.EtherNetIp, dataType, null);

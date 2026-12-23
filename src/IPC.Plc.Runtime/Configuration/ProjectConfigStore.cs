@@ -28,8 +28,11 @@ namespace IPC.Runtime.Configuration
     
     
     
+    /// <summary>补齐并规范化工程配置。 Fills in defaults and normalizes project settings.</summary>
     public static class ProjectConfigStore
     {
+        /// <summary>在原对象上补齐工程各层级的默认值并规范化配置。 Fills in defaults and normalizes the project hierarchy in place.</summary>
+        /// <param name="config">要使用的工程配置。 Project configuration to use.</param>
         public static void Normalize(ProjectConfig config)
         {
             if (config == null)
@@ -121,7 +124,7 @@ namespace IPC.Runtime.Configuration
 
         /// <summary>
         /// 规范化虚拟模型标签参数，同时保持普通标签的向后兼容默认值。
-        /// </summary>
+        /// Normalizes model options and bindings for a virtual tag.</summary>
         private static void NormalizeVirtualModel(TagConfig tag)
         {
             tag.VirtualModel ??= new VirtualModelTagConfig();

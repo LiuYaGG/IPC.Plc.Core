@@ -7,18 +7,30 @@ using IPC.Plc.Communication.Core;
 
 namespace IPC.Plc.Drivers.Equipment;
 
+/// <summary>SCPI / LAN Socket 协议驱动，提供客户端工厂和标签校验。 Driver for SCPI / LAN Socket with client creation and tag validation.</summary>
 public sealed partial class ScpiDriver() : EquipmentDriver("equipment.scpi-socket", "SCPI / LAN Socket", 5025)
 {
     // A tag describes one query. Delimiters, embedded newlines and setter commands would desynchronise replies.
     [GeneratedRegex(@"^:?(?:\*(?:IDN|STB)|(?:MEAS(?:URE)?|FETC(?:H)?|READ|SENS(?:E)?|CALC(?:ULATE)?|STAT(?:US)?|SYST(?:EM)?|TRAC(?:E)?|OUTP(?:UT)?|SOUR(?:CE)?|FORM(?:AT)?)(?:\d+)?(?::[A-Z][A-Z0-9]*)*)\?(?: +[\d@:+.,() -]+)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking)]
     private static partial Regex QueryPattern();
+    /// <summary>检查设备地址是否可用于指定类型。 Checks whether the equipment address accepts the requested type.</summary>
+    /// <param name="value">待检查的设备地址。 Equipment address to check.</param>
+    /// <param name="type">标签的数据类型。 Tag data type.</param>
+    /// <returns>地址支持指定类型时为 true。 True if the address supports the specified type.</returns>
     protected override bool ValidAddress(string value, PlcDataType type) => value.Length > 0 && value.All(c => c is >= ' ' and <= '~') && QueryPattern().IsMatch(value);
+    /// <summary>返回驱动支持的操作、首选采集方式和并发限制。 Returns supported operations, preferred acquisition mode and concurrency constraints.</summary>
+    /// <returns>描述驱动读写及采集能力的对象。 Description of the driver's read, write and acquisition capabilities.</returns>
     public override PlcClientCapabilities GetCapabilities()
     {
         var c = base.GetCapabilities(); c.SupportsSubscription = false; c.PreferredReadMode = PlcPreferredReadMode.Single; return c;
     }
+    /// <summary>按标签类型返回可用的地址示例。 Returns available sample addresses keyed by tag type.</summary>
+    /// <returns>已提供示例的数据类型到地址的映射。 Address map for data types with available examples.</returns>
     public override IReadOnlyDictionary<PlcDataType, string> GetTagAddressExamples() => Enum.GetValues<PlcDataType>().Where(Supported)
         .ToDictionary(x => x, x => x == PlcDataType.String ? "*IDN?" : x == PlcDataType.Bool ? "OUTP?" : PlcDataTypeHelper.IsArray(x) ? "FETC?" : "MEAS:VOLT:DC?");
+    /// <summary>按连接配置创建客户端，使用前需建立连接。 Creates a client from the connection settings. Connect it before use.</summary>
+    /// <param name="options">设备连接参数。 Device connection settings.</param>
+    /// <returns>使用指定配置的新客户端。 A new client configured with the supplied settings.</returns>
     public override IPlcClient CreateClient(PlcConnectionOptions options) => new ScpiClient(options, this);
 }
 

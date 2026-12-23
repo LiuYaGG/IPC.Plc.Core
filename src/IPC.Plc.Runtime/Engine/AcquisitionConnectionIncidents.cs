@@ -1,5 +1,9 @@
 namespace IPC.Runtime.Engine;
 
+/// <summary>一次设备连接中断及其恢复时间。 A device connection outage and its recovery time.</summary>
+/// <param name="StartedUtc">连接中断开始时间，采用 UTC。 UTC time when the outage started.</param>
+/// <param name="RecoveredUtc">连接恢复时间，采用 UTC，尚未恢复时为空。 UTC recovery time, absent while disconnected.</param>
+/// <param name="Message">中断原因或诊断消息。 Outage reason or diagnostic message.</param>
 public sealed record AcquisitionConnectionIncident(DateTime StartedUtc, DateTime? RecoveredUtc, string Message);
 
 // Owned by a device's diagnostics lock. Retry events extend the existing incident;

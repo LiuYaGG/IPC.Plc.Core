@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Globalization;
 using System.Text;
 using IPC.Plc.Communication.Core;
@@ -5,16 +6,17 @@ using IPC.Plc.Communication.Core;
 namespace IPC.Plc.Drivers.Native.Keyence;
 
 internal sealed partial class KeyenceKvClient(PlcConnectionOptions options) : NativeTcpClient(options, supportsUdp: true),
-    IAsyncPlcBatchReadClient, IPlcBatchReadClient, IAsyncPlcBatchWriteClient
+    IAsyncPlcBatchReadClient, IPlcBatchReadClient, IAsyncPlcBatchWriteClient, IPlcStringWriter
 {
     private static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
+    private readonly AsciiRegisters registers = new(options);
 
     public override async ValueTask<PlcReadResult> ReadAsync(string address, PlcDataType dataType, int elementCount,
         int elementOffset, CancellationToken cancellationToken)
     {
-        var spec = KeyenceAddress.Parse(address, dataType, elementCount, elementOffset);
-        var tokens = await ReadTokensAsync(spec, elementCount, cancellationToken).ConfigureAwait(false);
-        return Decode(dataType, tokens, 0, elementCount);
+        var spec = KeyenceAddress.Parse(address, dataType, elementCount, elementOffset, registers.RawNumbers);
+        var tokens = await ReadTokensAsync(spec, spec.FieldCount, cancellationToken).ConfigureAwait(false);
+        return Decode(dataType, tokens, 0, elementCount, spec.Registers);
     }
 
     private async ValueTask<string[]> ReadTokensAsync(KeyenceAddress spec, int count, CancellationToken token)
@@ -40,14 +42,56 @@ internal sealed partial class KeyenceKvClient(PlcConnectionOptions options) : Na
             ? valueText.Split([',', ';', ' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
             : [valueText.Trim()];
 
-    public override async ValueTask WriteAsync(string address, PlcDataType dataType, string valueText,
+    public ValueTask WriteStringAsync(string address, string value, int capacity, int elementOffset, CancellationToken cancellationToken) =>
+        WriteValueAsync(address, PlcDataType.String, value, capacity, elementOffset, cancellationToken);
+
+    public override ValueTask WriteAsync(string address, PlcDataType dataType, string valueText,
         int elementOffset, CancellationToken cancellationToken)
     {
-        string[] input = SplitInput(dataType, valueText);
-        var spec = KeyenceAddress.Parse(address, dataType, input.Length, elementOffset);
-        // Validate every value before the first write in a multi-frame operation.
-        var fields = Array.ConvertAll(input, value => EncodeValue(dataType, value));
-        await WriteFieldsAsync(spec, fields, cancellationToken).ConfigureAwait(false);
+        if (dataType == PlcDataType.String) throw new ArgumentException("KV 字符串写入需要指定容量。");
+        return WriteValueAsync(address, dataType, valueText, null, elementOffset, cancellationToken);
+    }
+
+    private async ValueTask WriteValueAsync(string address, PlcDataType type, string text, int? capacity,
+        int offset, CancellationToken token)
+    {
+        var input = SplitInput(type, text);
+        int count = capacity ?? input.Length;
+        var spec = KeyenceAddress.Parse(address, type, count, offset, registers.RawNumbers);
+        if (spec.Area == "CR") throw new ArgumentException("KV CR 区只读。");
+        string[] fields;
+        if (spec.Registers is { } range)
+        {
+            byte[] data = registers.Encode(range, type, count, text);
+            if (range.Preserve)
+            {
+                var current = await ReadTokensAsync(spec, range.Words, token).ConfigureAwait(false);
+                data = AsciiRegisters.Merge(range, type, count, data, ParseWords(current, 0, range.Words));
+            }
+            fields = FormatWords(data);
+        }
+        else fields = Array.ConvertAll(input, value => EncodeValue(type, value));
+        await WriteFieldsAsync(spec, fields, token).ConfigureAwait(false);
+    }
+
+    private static byte[] ParseWords(string[] fields, int start, int count)
+    {
+        var data = new byte[count * 2];
+        for (int i = 0; i < count; i++)
+        {
+            if (!ushort.TryParse(fields[start + i], NumberStyles.None, Invariant, out ushort word))
+                throw new PlcProtocolException(PlcReadFailureScope.Tag, "KV 返回了无效的寄存器值。");
+            BinaryPrimitives.WriteUInt16BigEndian(data.AsSpan(i * 2), word);
+        }
+        return data;
+    }
+
+    private static string[] FormatWords(byte[] data)
+    {
+        var fields = new string[data.Length / 2];
+        for (int i = 0; i < fields.Length; i++)
+            fields[i] = BinaryPrimitives.ReadUInt16BigEndian(data.AsSpan(i * 2)).ToString(Invariant);
+        return fields;
     }
 
     public int GetBatchWriteCount(IReadOnlyList<PlcBatchWriteRequest> requests, int start)
@@ -69,7 +113,7 @@ internal sealed partial class KeyenceKvClient(PlcConnectionOptions options) : Na
         return new Exception?[count];
     }
 
-    private static (KeyenceAddress? First, List<string> Fields, int Count) PlanBatch(
+    private (KeyenceAddress? First, List<string> Fields, int Count) PlanBatch(
         IReadOnlyList<PlcBatchWriteRequest> requests, int start)
     {
         KeyenceAddress? first = null;
@@ -81,14 +125,17 @@ internal sealed partial class KeyenceKvClient(PlcConnectionOptions options) : Na
             if (item?.ValueText == null) break;
             try
             {
-                var spec = KeyenceAddress.Parse(item.Address, item.DataType, item.ElementCount, item.ElementOffset);
+                var spec = KeyenceAddress.Parse(item.Address, item.DataType, item.ElementCount, item.ElementOffset, registers.RawNumbers);
+                if (spec.Area == "CR" || spec.Registers is { Preserve: true }) break;
                 // Position normalizes R15 -> R100. Only join exactly adjacent ranges, never fill a gap.
                 if (first != null && (first.Area != spec.Area || first.Format != spec.Format ||
                     spec.Position != first.Position + fields.Count * first.Width)) break;
-                if (item.ElementCount > spec.MaxElementsPerCommand - fields.Count) break;
+                if (spec.FieldCount > spec.MaxElementsPerCommand - fields.Count) break;
                 var input = SplitInput(item.DataType, item.ValueText);
-                if (input.Length != item.ElementCount) break;
-                var encoded = Array.ConvertAll(input, value => EncodeValue(item.DataType, value));
+                if (item.DataType != PlcDataType.String && input.Length != item.ElementCount) break;
+                var encoded = spec.Registers is { } range
+                    ? FormatWords(registers.Encode(range, item.DataType, item.ElementCount, item.ValueText))
+                    : Array.ConvertAll(input, value => EncodeValue(item.DataType, value));
                 first ??= spec;
                 fields.AddRange(encoded);
                 count++;
@@ -134,12 +181,14 @@ internal sealed partial class KeyenceKvClient(PlcConnectionOptions options) : Na
         return reply;
     }
 
-    private static PlcReadResult Decode(PlcDataType type, string[] fields, int offset, int count)
+    private PlcReadResult Decode(PlcDataType type, string[] fields, int offset, int count, RegisterSpan? span)
     {
         object value;
         try
         {
-            if (PlcDataTypeHelper.IsArray(type))
+            if (span is { } range)
+                value = registers.Decode(range, type, count, ParseWords(fields, offset, range.Words));
+            else if (PlcDataTypeHelper.IsArray(type))
             {
                 var values = PlcDataTypeHelper.CreateArray(type, count);
                 for (int i = 0; i < count; i++) values.SetValue(DecodeValue(type, fields[offset + i]), i);

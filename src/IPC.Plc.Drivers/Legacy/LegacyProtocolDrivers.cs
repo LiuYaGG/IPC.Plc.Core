@@ -41,13 +41,18 @@ using IPC.Plc.Communication.Snmp;
 
 namespace IPC.Plc.Drivers.Legacy
 {
+    /// <summary>DNP3 TCP 协议驱动，提供客户端工厂和标签校验。 Driver for DNP3 TCP with client creation and tag validation.</summary>
     public sealed class Dnp3ProtocolDriver : LegacyProtocolDriver
     {
+        /// <summary>初始化 DNP3 TCP 驱动及其协议标识。 Initializes the DNP3 TCP driver and its protocol identifier.</summary>
         public Dnp3ProtocolDriver()
             : base("legacy.dnp3", "DNP3 TCP Master", PlcProtocol.Dnp3)
         {
         }
 
+        /// <summary>根据连接配置构造协议客户端。此工厂名称为兼容旧插件而保留。 Creates a protocol client. The factory name is retained for compatibility with existing plugins.</summary>
+        /// <param name="options">设备连接参数。 Device connection settings.</param>
+        /// <returns>使用指定配置的新客户端。 A new client configured with the supplied settings.</returns>
         protected override IPlcClient CreateLicensedClient(PlcConnectionOptions options)
         {
             Dnp3Runtime.EnsureAvailable();
@@ -58,6 +63,13 @@ namespace IPC.Plc.Drivers.Legacy
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         private static IPlcClient CreateDnp3Client(PlcConnectionOptions options) => new Dnp3Client(options);
 
+        /// <summary>按协议规则检查标签地址、数据类型和元素范围。 Checks the tag address, data type and element range against protocol rules.</summary>
+        /// <param name="options">设备连接参数。 Device connection settings.</param>
+        /// <param name="address">标签地址，采用目标协议的地址格式。 Tag address in the target protocol's format.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="elementCount">元素数量，字符串使用配置的容量。 Element count, or configured capacity for a string.</param>
+        /// <param name="elementOffset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
+        /// <returns>通过时返回校验后的地址信息，失败时给出原因。 Validated address information on success, or the reason for rejection.</returns>
         public override PlcTagValidationResult ValidateTag(PlcConnectionOptions options, string address, PlcDataType dataType, int elementCount, int elementOffset)
         {
             string normalized = (address ?? string.Empty).Trim();
@@ -76,18 +88,30 @@ namespace IPC.Plc.Drivers.Legacy
         }
     }
 
+    /// <summary>Beckhoff TwinCAT ADS 协议驱动，提供客户端工厂和标签校验。 Driver for Beckhoff TwinCAT ADS with client creation and tag validation.</summary>
     public sealed class BeckhoffAdsProtocolDriver : LegacyProtocolDriver
     {
+        /// <summary>初始化 Beckhoff TwinCAT ADS 驱动及其协议标识。 Initializes the Beckhoff TwinCAT ADS driver and its protocol identifier.</summary>
         public BeckhoffAdsProtocolDriver()
             : base("legacy.beckhoff-ads", "Beckhoff TwinCAT ADS", PlcProtocol.BeckhoffAds)
         {
         }
 
+        /// <summary>根据连接配置构造协议客户端。此工厂名称为兼容旧插件而保留。 Creates a protocol client. The factory name is retained for compatibility with existing plugins.</summary>
+        /// <param name="options">设备连接参数。 Device connection settings.</param>
+        /// <returns>使用指定配置的新客户端。 A new client configured with the supplied settings.</returns>
         protected override IPlcClient CreateLicensedClient(PlcConnectionOptions options)
         {
             return new BeckhoffAdsClient(options);
         }
 
+        /// <summary>按协议规则检查标签地址、数据类型和元素范围。 Checks the tag address, data type and element range against protocol rules.</summary>
+        /// <param name="options">设备连接参数。 Device connection settings.</param>
+        /// <param name="address">标签地址，采用目标协议的地址格式。 Tag address in the target protocol's format.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="elementCount">元素数量，字符串使用配置的容量。 Element count, or configured capacity for a string.</param>
+        /// <param name="elementOffset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
+        /// <returns>通过时返回校验后的地址信息，失败时给出原因。 Validated address information on success, or the reason for rejection.</returns>
         public override PlcTagValidationResult ValidateTag(
             PlcConnectionOptions options,
             string address,
@@ -111,18 +135,30 @@ namespace IPC.Plc.Drivers.Legacy
         }
     }
 
+    /// <summary>SNMP v1/v2c/v3 协议驱动，提供客户端工厂和标签校验。 Driver for SNMP v1/v2c/v3 with client creation and tag validation.</summary>
     public sealed class SnmpProtocolDriver : LegacyProtocolDriver
     {
+        /// <summary>初始化 SNMP v1/v2c/v3 驱动及其协议标识。 Initializes the SNMP v1/v2c/v3 driver and its protocol identifier.</summary>
         public SnmpProtocolDriver()
             : base("legacy.snmp", "SNMP v1/v2c/v3", PlcProtocol.Snmp)
         {
         }
 
+        /// <summary>根据连接配置构造协议客户端。此工厂名称为兼容旧插件而保留。 Creates a protocol client. The factory name is retained for compatibility with existing plugins.</summary>
+        /// <param name="options">设备连接参数。 Device connection settings.</param>
+        /// <returns>使用指定配置的新客户端。 A new client configured with the supplied settings.</returns>
         protected override IPlcClient CreateLicensedClient(PlcConnectionOptions options)
         {
             return new SnmpClient(options);
         }
 
+        /// <summary>按协议规则检查标签地址、数据类型和元素范围。 Checks the tag address, data type and element range against protocol rules.</summary>
+        /// <param name="options">设备连接参数。 Device connection settings.</param>
+        /// <param name="address">标签地址，采用目标协议的地址格式。 Tag address in the target protocol's format.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="elementCount">元素数量，字符串使用配置的容量。 Element count, or configured capacity for a string.</param>
+        /// <param name="elementOffset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
+        /// <returns>通过时返回校验后的地址信息，失败时给出原因。 Validated address information on success, or the reason for rejection.</returns>
         public override PlcTagValidationResult ValidateTag(
             PlcConnectionOptions options,
             string address,
@@ -147,18 +183,30 @@ namespace IPC.Plc.Drivers.Legacy
         }
     }
 
+    /// <summary>MQTT / Sparkplug B 协议驱动，提供客户端工厂和标签校验。 Driver for MQTT / Sparkplug B with client creation and tag validation.</summary>
     public sealed class MqttSouthboundProtocolDriver : LegacyProtocolDriver
     {
+        /// <summary>初始化 MQTT / Sparkplug B 驱动及其协议标识。 Initializes the MQTT / Sparkplug B driver and its protocol identifier.</summary>
         public MqttSouthboundProtocolDriver()
             : base("legacy.mqtt-southbound", "MQTT / Sparkplug B 南向", PlcProtocol.MqttClient)
         {
         }
 
+        /// <summary>根据连接配置构造协议客户端。此工厂名称为兼容旧插件而保留。 Creates a protocol client. The factory name is retained for compatibility with existing plugins.</summary>
+        /// <param name="options">设备连接参数。 Device connection settings.</param>
+        /// <returns>使用指定配置的新客户端。 A new client configured with the supplied settings.</returns>
         protected override IPlcClient CreateLicensedClient(PlcConnectionOptions options)
         {
             return new MqttSouthboundClient(options);
         }
 
+        /// <summary>按协议规则检查标签地址、数据类型和元素范围。 Checks the tag address, data type and element range against protocol rules.</summary>
+        /// <param name="options">设备连接参数。 Device connection settings.</param>
+        /// <param name="address">标签地址，采用目标协议的地址格式。 Tag address in the target protocol's format.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="elementCount">元素数量，字符串使用配置的容量。 Element count, or configured capacity for a string.</param>
+        /// <param name="elementOffset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
+        /// <returns>通过时返回校验后的地址信息，失败时给出原因。 Validated address information on success, or the reason for rejection.</returns>
         public override PlcTagValidationResult ValidateTag(
             PlcConnectionOptions options,
             string address,
@@ -184,18 +232,30 @@ namespace IPC.Plc.Drivers.Legacy
         }
     }
 
+    /// <summary>Rockwell Logix CIP 协议驱动，提供客户端工厂和标签校验。 Driver for Rockwell Logix CIP with client creation and tag validation.</summary>
     public sealed class RockwellCipProtocolDriver : LegacyProtocolDriver
     {
+        /// <summary>初始化 Rockwell Logix CIP 驱动及其协议标识。 Initializes the Rockwell Logix CIP driver and its protocol identifier.</summary>
         public RockwellCipProtocolDriver()
             : base("legacy.rockwell-cip", "Rockwell CIP", PlcProtocol.RockwellCip)
         {
         }
 
+        /// <summary>根据连接配置构造协议客户端。此工厂名称为兼容旧插件而保留。 Creates a protocol client. The factory name is retained for compatibility with existing plugins.</summary>
+        /// <param name="options">设备连接参数。 Device connection settings.</param>
+        /// <returns>使用指定配置的新客户端。 A new client configured with the supplied settings.</returns>
         protected override IPlcClient CreateLicensedClient(PlcConnectionOptions options)
         {
             return new CipClient(options);
         }
 
+        /// <summary>按协议规则检查标签地址、数据类型和元素范围。 Checks the tag address, data type and element range against protocol rules.</summary>
+        /// <param name="options">设备连接参数。 Device connection settings.</param>
+        /// <param name="address">标签地址，采用目标协议的地址格式。 Tag address in the target protocol's format.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="elementCount">元素数量，字符串使用配置的容量。 Element count, or configured capacity for a string.</param>
+        /// <param name="elementOffset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
+        /// <returns>通过时返回校验后的地址信息，失败时给出原因。 Validated address information on success, or the reason for rejection.</returns>
         public override PlcTagValidationResult ValidateTag(
             PlcConnectionOptions options,
             string address,
@@ -235,18 +295,30 @@ namespace IPC.Plc.Drivers.Legacy
         }
     }
 
+    /// <summary>EtherNet/IP 协议驱动，提供客户端工厂和标签校验。 Driver for EtherNet/IP with client creation and tag validation.</summary>
     public sealed class EtherNetIpProtocolDriver : LegacyProtocolDriver
     {
+        /// <summary>初始化 EtherNet/IP 驱动及其协议标识。 Initializes the EtherNet/IP driver and its protocol identifier.</summary>
         public EtherNetIpProtocolDriver()
             : base("legacy.ethernet-ip", "EtherNet/IP", PlcProtocol.EtherNetIp)
         {
         }
 
+        /// <summary>根据连接配置构造协议客户端。此工厂名称为兼容旧插件而保留。 Creates a protocol client. The factory name is retained for compatibility with existing plugins.</summary>
+        /// <param name="options">设备连接参数。 Device connection settings.</param>
+        /// <returns>使用指定配置的新客户端。 A new client configured with the supplied settings.</returns>
         protected override IPlcClient CreateLicensedClient(PlcConnectionOptions options)
         {
             return new EtherNetIpClient(options);
         }
 
+        /// <summary>按协议规则检查标签地址、数据类型和元素范围。 Checks the tag address, data type and element range against protocol rules.</summary>
+        /// <param name="options">设备连接参数。 Device connection settings.</param>
+        /// <param name="address">标签地址，采用目标协议的地址格式。 Tag address in the target protocol's format.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="elementCount">元素数量，字符串使用配置的容量。 Element count, or configured capacity for a string.</param>
+        /// <param name="elementOffset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
+        /// <returns>通过时返回校验后的地址信息，失败时给出原因。 Validated address information on success, or the reason for rejection.</returns>
         public override PlcTagValidationResult ValidateTag(
             PlcConnectionOptions options,
             string address,
@@ -311,18 +383,30 @@ namespace IPC.Plc.Drivers.Legacy
         }
     }
 
+    /// <summary>Rockwell PCCC 协议驱动，提供客户端工厂和标签校验。 Driver for Rockwell PCCC with client creation and tag validation.</summary>
     public sealed class RockwellPcccProtocolDriver : LegacyProtocolDriver
     {
+        /// <summary>初始化 Rockwell PCCC 驱动及其协议标识。 Initializes the Rockwell PCCC driver and its protocol identifier.</summary>
         public RockwellPcccProtocolDriver()
             : base("legacy.rockwell-pccc", "Rockwell PCCC", PlcProtocol.RockwellPccc)
         {
         }
 
+        /// <summary>根据连接配置构造协议客户端。此工厂名称为兼容旧插件而保留。 Creates a protocol client. The factory name is retained for compatibility with existing plugins.</summary>
+        /// <param name="options">设备连接参数。 Device connection settings.</param>
+        /// <returns>使用指定配置的新客户端。 A new client configured with the supplied settings.</returns>
         protected override IPlcClient CreateLicensedClient(PlcConnectionOptions options)
         {
             return new PcccClient(options);
         }
 
+        /// <summary>按协议规则检查标签地址、数据类型和元素范围。 Checks the tag address, data type and element range against protocol rules.</summary>
+        /// <param name="options">设备连接参数。 Device connection settings.</param>
+        /// <param name="address">标签地址，采用目标协议的地址格式。 Tag address in the target protocol's format.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="elementCount">元素数量，字符串使用配置的容量。 Element count, or configured capacity for a string.</param>
+        /// <param name="elementOffset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
+        /// <returns>通过时返回校验后的地址信息，失败时给出原因。 Validated address information on success, or the reason for rejection.</returns>
         public override PlcTagValidationResult ValidateTag(
             PlcConnectionOptions options,
             string address,
@@ -359,18 +443,30 @@ namespace IPC.Plc.Drivers.Legacy
         }
     }
 
+    /// <summary>Siemens S7 协议驱动，提供客户端工厂和标签校验。 Driver for Siemens S7 with client creation and tag validation.</summary>
     public sealed class SiemensS7ProtocolDriver : LegacyProtocolDriver
     {
+        /// <summary>初始化 Siemens S7 驱动及其协议标识。 Initializes the Siemens S7 driver and its protocol identifier.</summary>
         public SiemensS7ProtocolDriver()
             : base("legacy.siemens-s7", "Siemens S7", PlcProtocol.SiemensS7)
         {
         }
 
+        /// <summary>根据连接配置构造协议客户端。此工厂名称为兼容旧插件而保留。 Creates a protocol client. The factory name is retained for compatibility with existing plugins.</summary>
+        /// <param name="options">设备连接参数。 Device connection settings.</param>
+        /// <returns>使用指定配置的新客户端。 A new client configured with the supplied settings.</returns>
         protected override IPlcClient CreateLicensedClient(PlcConnectionOptions options)
         {
             return new S7Client(options);
         }
 
+        /// <summary>按协议规则检查标签地址、数据类型和元素范围。 Checks the tag address, data type and element range against protocol rules.</summary>
+        /// <param name="options">设备连接参数。 Device connection settings.</param>
+        /// <param name="address">标签地址，采用目标协议的地址格式。 Tag address in the target protocol's format.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="elementCount">元素数量，字符串使用配置的容量。 Element count, or configured capacity for a string.</param>
+        /// <param name="elementOffset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
+        /// <returns>通过时返回校验后的地址信息，失败时给出原因。 Validated address information on success, or the reason for rejection.</returns>
         public override PlcTagValidationResult ValidateTag(
             PlcConnectionOptions options,
             string address,
@@ -407,26 +503,37 @@ namespace IPC.Plc.Drivers.Legacy
         }
     }
 
+    /// <summary>Mitsubishi MC 3E/4E 协议驱动，提供客户端工厂和标签校验。 Driver for Mitsubishi MC 3E/4E with client creation and tag validation.</summary>
     public sealed class MitsubishiMcProtocolDriver : LegacyProtocolDriver
     {
+        /// <summary>初始化 Mitsubishi MC 3E/4E 驱动及其协议标识。 Initializes the Mitsubishi MC 3E/4E driver and its protocol identifier.</summary>
         public MitsubishiMcProtocolDriver()
             : base("legacy.mitsubishi-mc", "Mitsubishi MC", PlcProtocol.MitsubishiMc)
         {
         }
 
+        /// <summary>根据连接配置构造协议客户端。此工厂名称为兼容旧插件而保留。 Creates a protocol client. The factory name is retained for compatibility with existing plugins.</summary>
+        /// <param name="options">设备连接参数。 Device connection settings.</param>
+        /// <returns>使用指定配置的新客户端。 A new client configured with the supplied settings.</returns>
         protected override IPlcClient CreateLicensedClient(PlcConnectionOptions options)
         {
             return new McClient(options);
         }
 
+        /// <summary>按协议规则检查标签地址、数据类型和元素范围。 Checks the tag address, data type and element range against protocol rules.</summary>
+        /// <param name="options">设备连接参数。 Device connection settings.</param>
+        /// <param name="address">标签地址，采用目标协议的地址格式。 Tag address in the target protocol's format.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="elementCount">元素数量，字符串使用配置的容量。 Element count, or configured capacity for a string.</param>
+        /// <param name="elementOffset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
+        /// <returns>通过时返回校验后的地址信息，失败时给出原因。 Validated address information on success, or the reason for rejection.</returns>
         public override PlcTagValidationResult ValidateTag(PlcConnectionOptions options, string address, PlcDataType dataType, int elementCount, int elementOffset)
         {
             string normalized = (address ?? string.Empty).Trim();
             try
             {
                 var start = McAddress.Parse(normalized, string.Equals(McDriverOptions.Parse(options).DataCode, "ASCII", StringComparison.OrdinalIgnoreCase)).ResolveOffset(dataType, elementOffset);
-                start.EnsureTagRange(dataType, elementCount);
-                return PlcTagValidationResult.Valid(normalized, start.DeviceName, (long)start.DeviceNumber * 16 + Math.Max(0, start.BitOffset));
+                return start.ValidateRange(normalized, dataType, elementCount, elementOffset);
             }
             catch (Exception ex) when (ex is ArgumentException || ex is FormatException || ex is OverflowException)
             {
@@ -435,26 +542,37 @@ namespace IPC.Plc.Drivers.Legacy
         }
     }
 
+    /// <summary>Mitsubishi MC 1E 协议驱动，提供客户端工厂和标签校验。 Driver for Mitsubishi MC 1E with client creation and tag validation.</summary>
     public sealed class MitsubishiMc1EProtocolDriver : LegacyProtocolDriver
     {
+        /// <summary>初始化 Mitsubishi MC 1E 驱动及其协议标识。 Initializes the Mitsubishi MC 1E driver and its protocol identifier.</summary>
         public MitsubishiMc1EProtocolDriver()
             : base("legacy.mitsubishi-mc-1e", "Mitsubishi MC 1E", PlcProtocol.MitsubishiMc1E)
         {
         }
 
+        /// <summary>根据连接配置构造协议客户端。此工厂名称为兼容旧插件而保留。 Creates a protocol client. The factory name is retained for compatibility with existing plugins.</summary>
+        /// <param name="options">设备连接参数。 Device connection settings.</param>
+        /// <returns>使用指定配置的新客户端。 A new client configured with the supplied settings.</returns>
         protected override IPlcClient CreateLicensedClient(PlcConnectionOptions options)
         {
             return new Mc1EClient(options);
         }
 
+        /// <summary>按协议规则检查标签地址、数据类型和元素范围。 Checks the tag address, data type and element range against protocol rules.</summary>
+        /// <param name="options">设备连接参数。 Device connection settings.</param>
+        /// <param name="address">标签地址，采用目标协议的地址格式。 Tag address in the target protocol's format.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="elementCount">元素数量，字符串使用配置的容量。 Element count, or configured capacity for a string.</param>
+        /// <param name="elementOffset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
+        /// <returns>通过时返回校验后的地址信息，失败时给出原因。 Validated address information on success, or the reason for rejection.</returns>
         public override PlcTagValidationResult ValidateTag(PlcConnectionOptions options, string address, PlcDataType dataType, int elementCount, int elementOffset)
         {
             string normalized = (address ?? string.Empty).Trim();
             try
             {
                 var start = Mc1EAddress.Parse(normalized, McDriverOptions.Parse(options).Hexadecimal1EXY).ResolveOffset(dataType, elementOffset);
-                start.EnsureTagRange(dataType, elementCount);
-                return PlcTagValidationResult.Valid(normalized, start.DeviceName, (long)start.DeviceNumber * 16 + Math.Max(0, start.BitOffset));
+                return start.ValidateRange(normalized, dataType, elementCount, elementOffset);
             }
             catch (Exception ex) when (ex is ArgumentException || ex is FormatException || ex is OverflowException)
             {
@@ -463,26 +581,37 @@ namespace IPC.Plc.Drivers.Legacy
         }
     }
 
+    /// <summary>Mitsubishi FX Serial 协议驱动，提供客户端工厂和标签校验。 Driver for Mitsubishi FX Serial with client creation and tag validation.</summary>
     public sealed class MitsubishiSerialProtocolDriver : LegacyProtocolDriver
     {
+        /// <summary>初始化 Mitsubishi FX Serial 驱动及其协议标识。 Initializes the Mitsubishi FX Serial driver and its protocol identifier.</summary>
         public MitsubishiSerialProtocolDriver()
             : base("legacy.mitsubishi-serial", "Mitsubishi FX Serial", PlcProtocol.MitsubishiSerial)
         {
         }
 
+        /// <summary>根据连接配置构造协议客户端。此工厂名称为兼容旧插件而保留。 Creates a protocol client. The factory name is retained for compatibility with existing plugins.</summary>
+        /// <param name="options">设备连接参数。 Device connection settings.</param>
+        /// <returns>使用指定配置的新客户端。 A new client configured with the supplied settings.</returns>
         protected override IPlcClient CreateLicensedClient(PlcConnectionOptions options)
         {
             return new MitsubishiSerialClient(options);
         }
 
+        /// <summary>按协议规则检查标签地址、数据类型和元素范围。 Checks the tag address, data type and element range against protocol rules.</summary>
+        /// <param name="options">设备连接参数。 Device connection settings.</param>
+        /// <param name="address">标签地址，采用目标协议的地址格式。 Tag address in the target protocol's format.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="elementCount">元素数量，字符串使用配置的容量。 Element count, or configured capacity for a string.</param>
+        /// <param name="elementOffset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
+        /// <returns>通过时返回校验后的地址信息，失败时给出原因。 Validated address information on success, or the reason for rejection.</returns>
         public override PlcTagValidationResult ValidateTag(PlcConnectionOptions options, string address, PlcDataType dataType, int elementCount, int elementOffset)
         {
             string normalized = (address ?? string.Empty).Trim();
             try
             {
                 var start = MitsubishiSerialAddress.Parse(normalized).ResolveOffset(dataType, elementOffset);
-                start.EnsureTagRange(dataType, elementCount);
-                return PlcTagValidationResult.Valid(normalized, start.DeviceName, (long)start.DeviceNumber * 16 + Math.Max(0, start.BitOffset));
+                return start.ValidateRange(normalized, dataType, elementCount, elementOffset);
             }
             catch (Exception ex) when (ex is ArgumentException || ex is FormatException || ex is OverflowException)
             {
@@ -491,26 +620,37 @@ namespace IPC.Plc.Drivers.Legacy
         }
     }
 
+    /// <summary>Mitsubishi Q/L Serial 协议驱动，提供客户端工厂和标签校验。 Driver for Mitsubishi Q/L Serial with client creation and tag validation.</summary>
     public sealed class MitsubishiQlSerialProtocolDriver : LegacyProtocolDriver
     {
+        /// <summary>初始化 Mitsubishi Q/L Serial 驱动及其协议标识。 Initializes the Mitsubishi Q/L Serial driver and its protocol identifier.</summary>
         public MitsubishiQlSerialProtocolDriver()
             : base("legacy.mitsubishi-ql-serial", "Mitsubishi Q/L Serial", PlcProtocol.MitsubishiQlSerial)
         {
         }
 
+        /// <summary>根据连接配置构造协议客户端。此工厂名称为兼容旧插件而保留。 Creates a protocol client. The factory name is retained for compatibility with existing plugins.</summary>
+        /// <param name="options">设备连接参数。 Device connection settings.</param>
+        /// <returns>使用指定配置的新客户端。 A new client configured with the supplied settings.</returns>
         protected override IPlcClient CreateLicensedClient(PlcConnectionOptions options)
         {
             return new MitsubishiQlSerialClient(options);
         }
 
+        /// <summary>按协议规则检查标签地址、数据类型和元素范围。 Checks the tag address, data type and element range against protocol rules.</summary>
+        /// <param name="options">设备连接参数。 Device connection settings.</param>
+        /// <param name="address">标签地址，采用目标协议的地址格式。 Tag address in the target protocol's format.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="elementCount">元素数量，字符串使用配置的容量。 Element count, or configured capacity for a string.</param>
+        /// <param name="elementOffset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
+        /// <returns>通过时返回校验后的地址信息，失败时给出原因。 Validated address information on success, or the reason for rejection.</returns>
         public override PlcTagValidationResult ValidateTag(PlcConnectionOptions options, string address, PlcDataType dataType, int elementCount, int elementOffset)
         {
             string normalized = (address ?? string.Empty).Trim();
             try
             {
                 var start = MitsubishiQlSerialAddress.Parse(normalized).ResolveOffset(dataType, elementOffset);
-                start.EnsureTagRange(dataType, elementCount);
-                return PlcTagValidationResult.Valid(normalized, start.DeviceName, (long)start.DeviceNumber * 16 + Math.Max(0, start.BitOffset));
+                return start.ValidateRange(normalized, dataType, elementCount, elementOffset);
             }
             catch (Exception ex) when (ex is ArgumentException || ex is FormatException || ex is OverflowException)
             {
@@ -519,18 +659,30 @@ namespace IPC.Plc.Drivers.Legacy
         }
     }
 
+    /// <summary>Omron FINS 协议驱动，提供客户端工厂和标签校验。 Driver for Omron FINS with client creation and tag validation.</summary>
     public sealed class OmronFinsProtocolDriver : LegacyProtocolDriver
     {
+        /// <summary>初始化 Omron FINS 驱动及其协议标识。 Initializes the Omron FINS driver and its protocol identifier.</summary>
         public OmronFinsProtocolDriver()
             : base("legacy.omron-fins", "Omron FINS", PlcProtocol.OmronFins)
         {
         }
 
+        /// <summary>根据连接配置构造协议客户端。此工厂名称为兼容旧插件而保留。 Creates a protocol client. The factory name is retained for compatibility with existing plugins.</summary>
+        /// <param name="options">设备连接参数。 Device connection settings.</param>
+        /// <returns>使用指定配置的新客户端。 A new client configured with the supplied settings.</returns>
         protected override IPlcClient CreateLicensedClient(PlcConnectionOptions options)
         {
             return new FinsClient(options);
         }
 
+        /// <summary>按协议规则检查标签地址、数据类型和元素范围。 Checks the tag address, data type and element range against protocol rules.</summary>
+        /// <param name="options">设备连接参数。 Device connection settings.</param>
+        /// <param name="address">标签地址，采用目标协议的地址格式。 Tag address in the target protocol's format.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="elementCount">元素数量，字符串使用配置的容量。 Element count, or configured capacity for a string.</param>
+        /// <param name="elementOffset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
+        /// <returns>通过时返回校验后的地址信息，失败时给出原因。 Validated address information on success, or the reason for rejection.</returns>
         public override PlcTagValidationResult ValidateTag(
             PlcConnectionOptions options,
             string address,
@@ -565,7 +717,7 @@ namespace IPC.Plc.Drivers.Legacy
                         ? elementCount
                         : 1;
                     start = parsed.OffsetWords(offset);
-                    start.EnsureRange(FinsDataCodec.GetWordCount(dataType, count), false);
+                    start.EnsureRange(FinsDataCodec.GetWordCount(dataType, count, elementOffset), false);
                 }
 
                 return PlcTagValidationResult.Valid(normalized, start.Area.Name, (long)start.WireWordAddress * 16 + Math.Max(0, start.BitIndex));
@@ -581,57 +733,84 @@ namespace IPC.Plc.Drivers.Legacy
         }
     }
 
+    /// <summary>Modbus RTU 协议驱动，提供客户端工厂和标签校验。 Driver for Modbus RTU with client creation and tag validation.</summary>
     public sealed class ModbusRtuProtocolDriver : LegacyProtocolDriver
     {
+        /// <summary>初始化 Modbus RTU 驱动及其协议标识。 Initializes the Modbus RTU driver and its protocol identifier.</summary>
         public ModbusRtuProtocolDriver()
             : base("legacy.modbus-rtu", "Modbus RTU", PlcProtocol.ModbusRtu)
         {
         }
 
+        /// <summary>根据连接配置构造协议客户端。此工厂名称为兼容旧插件而保留。 Creates a protocol client. The factory name is retained for compatibility with existing plugins.</summary>
+        /// <param name="options">设备连接参数。 Device connection settings.</param>
+        /// <returns>使用指定配置的新客户端。 A new client configured with the supplied settings.</returns>
         protected override IPlcClient CreateLicensedClient(PlcConnectionOptions options)
         {
             return new ModbusRtuClient(options);
         }
     }
 
+    /// <summary>Modbus ASCII 协议驱动，提供客户端工厂和标签校验。 Driver for Modbus ASCII with client creation and tag validation.</summary>
     public sealed class ModbusAsciiProtocolDriver : LegacyProtocolDriver
     {
+        /// <summary>初始化 Modbus ASCII 驱动及其协议标识。 Initializes the Modbus ASCII driver and its protocol identifier.</summary>
         public ModbusAsciiProtocolDriver()
             : base("legacy.modbus-ascii", "Modbus ASCII", PlcProtocol.ModbusAscii)
         {
         }
 
+        /// <summary>根据连接配置构造协议客户端。此工厂名称为兼容旧插件而保留。 Creates a protocol client. The factory name is retained for compatibility with existing plugins.</summary>
+        /// <param name="options">设备连接参数。 Device connection settings.</param>
+        /// <returns>使用指定配置的新客户端。 A new client configured with the supplied settings.</returns>
         protected override IPlcClient CreateLicensedClient(PlcConnectionOptions options)
         {
             return new ModbusAsciiClient(options);
         }
     }
 
+    /// <summary>BACnet/IP 协议驱动，提供客户端工厂和标签校验。 Driver for BACnet/IP with client creation and tag validation.</summary>
     public sealed class BacnetIpProtocolDriver : LegacyProtocolDriver
     {
+        /// <summary>初始化 BACnet/IP 驱动及其协议标识。 Initializes the BACnet/IP driver and its protocol identifier.</summary>
         public BacnetIpProtocolDriver()
             : base("legacy.bacnet-ip", "BACnet/IP", PlcProtocol.BacnetIp)
         {
         }
 
+        /// <summary>根据连接配置构造协议客户端。此工厂名称为兼容旧插件而保留。 Creates a protocol client. The factory name is retained for compatibility with existing plugins.</summary>
+        /// <param name="options">设备连接参数。 Device connection settings.</param>
+        /// <returns>使用指定配置的新客户端。 A new client configured with the supplied settings.</returns>
         protected override IPlcClient CreateLicensedClient(PlcConnectionOptions options)
         {
             return new BacnetIpClient(options);
         }
     }
 
+    /// <summary>CANopen 协议驱动，提供客户端工厂和标签校验。 Driver for CANopen with client creation and tag validation.</summary>
     public sealed class CanOpenProtocolDriver : LegacyProtocolDriver
     {
+        /// <summary>初始化 CANopen 驱动及其协议标识。 Initializes the CANopen driver and its protocol identifier.</summary>
         public CanOpenProtocolDriver()
             : base("legacy.canopen", "CANopen", PlcProtocol.CanOpen)
         {
         }
 
+        /// <summary>根据连接配置构造协议客户端。此工厂名称为兼容旧插件而保留。 Creates a protocol client. The factory name is retained for compatibility with existing plugins.</summary>
+        /// <param name="options">设备连接参数。 Device connection settings.</param>
+        /// <returns>使用指定配置的新客户端。 A new client configured with the supplied settings.</returns>
         protected override IPlcClient CreateLicensedClient(PlcConnectionOptions options)
         {
             return new CanOpenClient(options);
         }
 
+        /// <summary>按协议规则检查标签地址、数据类型和元素范围。 Checks the tag address, data type and element range against protocol rules.</summary>
+        /// <param name="options">设备连接参数。 Device connection settings.</param>
+        /// <param name="address">标签地址，采用目标协议的地址格式。 Tag address in the target protocol's format.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="elementCount">元素数量，字符串使用配置的容量。 Element count, or configured capacity for a string.</param>
+        /// <param name="elementOffset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
+        /// <returns>通过时返回校验后的地址信息，失败时给出原因。 Validated address information on success, or the reason for rejection.</returns>
         public override PlcTagValidationResult ValidateTag(
             PlcConnectionOptions options,
             string address,
@@ -674,13 +853,22 @@ namespace IPC.Plc.Drivers.Legacy
         }
     }
 
+    /// <summary>OPC UA 协议驱动，提供客户端工厂和标签校验。 Driver for OPC UA with client creation and tag validation.</summary>
     public sealed class OpcUaProtocolDriver : LegacyProtocolDriver
     {
+        /// <summary>初始化 OPC UA 驱动及其协议标识。 Initializes the OPC UA driver and its protocol identifier.</summary>
         public OpcUaProtocolDriver()
             : base("legacy.opc-ua", "OPC UA", PlcProtocol.OpcUa)
         {
         }
 
+        /// <summary>按协议规则检查标签地址、数据类型和元素范围。 Checks the tag address, data type and element range against protocol rules.</summary>
+        /// <param name="options">设备连接参数。 Device connection settings.</param>
+        /// <param name="address">标签地址，采用目标协议的地址格式。 Tag address in the target protocol's format.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="elementCount">元素数量，字符串使用配置的容量。 Element count, or configured capacity for a string.</param>
+        /// <param name="elementOffset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
+        /// <returns>通过时返回校验后的地址信息，失败时给出原因。 Validated address information on success, or the reason for rejection.</returns>
         public override PlcTagValidationResult ValidateTag(PlcConnectionOptions options, string address, PlcDataType dataType, int elementCount, int elementOffset)
         {
             var validation = base.ValidateTag(options, address, dataType, elementCount, elementOffset);
@@ -693,19 +881,27 @@ namespace IPC.Plc.Drivers.Legacy
             return validation;
         }
 
+        /// <summary>根据连接配置构造协议客户端。此工厂名称为兼容旧插件而保留。 Creates a protocol client. The factory name is retained for compatibility with existing plugins.</summary>
+        /// <param name="options">设备连接参数。 Device connection settings.</param>
+        /// <returns>使用指定配置的新客户端。 A new client configured with the supplied settings.</returns>
         protected override IPlcClient CreateLicensedClient(PlcConnectionOptions options)
         {
             return new OpcUaClient(options);
         }
     }
 
+    /// <summary>OPC DA 协议驱动，提供客户端工厂和标签校验。 Driver for OPC DA with client creation and tag validation.</summary>
     public sealed class OpcDaProtocolDriver : LegacyProtocolDriver
     {
+        /// <summary>初始化 OPC DA 驱动及其协议标识。 Initializes the OPC DA driver and its protocol identifier.</summary>
         public OpcDaProtocolDriver()
             : base("legacy.opc-da", "OPC DA", PlcProtocol.OpcDa)
         {
         }
 
+        /// <summary>根据连接配置构造协议客户端。此工厂名称为兼容旧插件而保留。 Creates a protocol client. The factory name is retained for compatibility with existing plugins.</summary>
+        /// <param name="options">设备连接参数。 Device connection settings.</param>
+        /// <returns>使用指定配置的新客户端。 A new client configured with the supplied settings.</returns>
         protected override IPlcClient CreateLicensedClient(PlcConnectionOptions options)
         {
             if (!OperatingSystem.IsWindows())
@@ -714,8 +910,13 @@ namespace IPC.Plc.Drivers.Legacy
         }
     }
 
+    /// <summary>内置协议驱动基类，提供协议匹配、标签校验和客户端创建接口。 Base driver for matching built-in protocols, validating tags and creating clients.</summary>
     public abstract class LegacyProtocolDriver : IProtocolDriver, IProtocolDriverMetadata, IPlcClientCapabilityProvider, IPlcTagDefinitionValidator
     {
+        /// <summary>设置驱动标识、显示名称和协议类型。 Sets the driver identifier, display name and protocol.</summary>
+        /// <param name="driverId">用于匹配连接配置的驱动标识。 Driver identifier used to match connection settings.</param>
+        /// <param name="displayName">在设备配置中显示的驱动名称。 Driver name shown during device configuration.</param>
+        /// <param name="protocol">驱动对应的通信协议。 Communication protocol handled by this driver.</param>
         protected LegacyProtocolDriver(string driverId, string displayName, PlcProtocol protocol)
         {
             DriverId = driverId;
@@ -723,12 +924,18 @@ namespace IPC.Plc.Drivers.Legacy
             Protocol = protocol;
         }
 
+        /// <summary>获取连接配置用于选择驱动的标识。 Gets the identifier used to select the driver in connection settings.</summary>
         public string DriverId { get; private set; }
 
+        /// <summary>获取界面中显示的驱动名称。 Gets the driver name displayed in the user interface.</summary>
         public string DisplayName { get; private set; }
 
+        /// <summary>获取通信使用的协议标识。 Gets the protocol identifier used for communication.</summary>
         public PlcProtocol Protocol { get; private set; }
 
+        /// <summary>优先匹配驱动标识，未指定时按协议匹配。 Matches the driver identifier first, falling back to the protocol when no identifier is specified.</summary>
+        /// <param name="options">设备连接参数。 Device connection settings.</param>
+        /// <returns>可以处理此连接配置时为 true。 True if the driver handles the connection settings.</returns>
         public virtual bool Supports(PlcConnectionOptions options)
         {
             if (options == null)
@@ -740,6 +947,9 @@ namespace IPC.Plc.Drivers.Legacy
             return options.Protocol == Protocol && string.IsNullOrWhiteSpace(options.DriverId);
         }
 
+        /// <summary>按连接配置创建客户端，使用前需建立连接。 Creates a client from the connection settings. Connect it before use.</summary>
+        /// <param name="options">设备连接参数。 Device connection settings.</param>
+        /// <returns>使用指定配置的新客户端。 A new client configured with the supplied settings.</returns>
         public IPlcClient CreateClient(PlcConnectionOptions options)
         {
             return CreateLicensedClient(options);
@@ -747,18 +957,32 @@ namespace IPC.Plc.Drivers.Legacy
 
         // Retain the protected factory name for compatibility with existing plugins.
         // Client creation no longer performs commercial license validation.
+        /// <summary>根据连接配置构造协议客户端。此工厂名称为兼容旧插件而保留。 Creates a protocol client. The factory name is retained for compatibility with existing plugins.</summary>
+        /// <param name="options">设备连接参数。 Device connection settings.</param>
+        /// <returns>使用指定配置的新客户端。 A new client configured with the supplied settings.</returns>
         protected abstract IPlcClient CreateLicensedClient(PlcConnectionOptions options);
 
+        /// <summary>返回连接参数定义，包括默认值和取值限制。 Returns connection parameter definitions, including defaults and constraints.</summary>
+        /// <returns>可用于生成连接配置表单的参数列表。 Parameter list for building a connection settings form.</returns>
         public virtual IList<PlcConnectionParameterDefinition> GetConnectionParameters()
         {
             return PlcConnectionParameterCatalog.ForProtocol(Protocol);
         }
 
+        /// <summary>返回驱动支持的操作、首选采集方式和并发限制。 Returns supported operations, preferred acquisition mode and concurrency constraints.</summary>
+        /// <returns>描述驱动读写及采集能力的对象。 Description of the driver's read, write and acquisition capabilities.</returns>
         public virtual PlcClientCapabilities GetCapabilities()
         {
             return PlcClientCapabilityCatalog.ForProtocol(Protocol);
         }
 
+        /// <summary>按协议规则检查标签地址、数据类型和元素范围。 Checks the tag address, data type and element range against protocol rules.</summary>
+        /// <param name="options">设备连接参数。 Device connection settings.</param>
+        /// <param name="address">标签地址，采用目标协议的地址格式。 Tag address in the target protocol's format.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="elementCount">元素数量，字符串使用配置的容量。 Element count, or configured capacity for a string.</param>
+        /// <param name="elementOffset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
+        /// <returns>通过时返回校验后的地址信息，失败时给出原因。 Validated address information on success, or the reason for rejection.</returns>
         public virtual PlcTagValidationResult ValidateTag(
             PlcConnectionOptions options,
             string address,

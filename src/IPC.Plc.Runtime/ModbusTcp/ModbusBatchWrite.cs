@@ -3,7 +3,7 @@ using IPC.Plc.Communication.Core;
 
 namespace IPC.Plc.Communication.ModbusTcp;
 
-/// <summary>One FC15 or FC16 request. Do not fill gaps, reorder writes or include read-modify-write targets.</summary>
+/// <summary>单个 FC15 或 FC16 请求，保持原顺序，不填补间隔，不合并需要先读后改的目标。 One FC15 or FC16 request. Do not fill gaps, reorder writes or include read-modify-write targets.</summary>
 internal sealed class ModbusBatchWrite
 {
     private readonly List<byte> _registers = new();
@@ -66,7 +66,8 @@ internal sealed class ModbusBatchWrite
             if (_count != 0 && first != _address + _coils.Count) return false;
             var values = ModbusDataCodec.EncodeBits(type, item.ValueText);
             if (values.Length == 0 || values.Length > item.ElementCount ||
-                values.Length > options.MaxWriteBits - _coils.Count || first + values.Length > 65536) return false;
+                values.Length > options.MaxWriteBits - _coils.Count) return false;
+            address.ValidateRange(type, values.Length, item.ElementOffset);
             if (_count == 0) _address = first;
             _coils.AddRange(values);
         }
@@ -74,7 +75,7 @@ internal sealed class ModbusBatchWrite
         {
             if (_coils.Count != 0 || ModbusDataCodec.IsBitOnlyType(type) || type == PlcDataType.BoolArray)
                 return false;
-            int first = address.OffsetRegisters(ModbusDataCodec.GetRegisterOffset(type, offset)).Address;
+            int first = address.OffsetRegisters(ModbusDataCodec.GetRegisterOffset(type, item.ElementOffset)).Address;
             int used = _registers.Count / 2;
             if (_count != 0 && first != _address + used) return false;
             byte[] data;
@@ -83,16 +84,21 @@ internal sealed class ModbusBatchWrite
                 // An odd capacity requires a separate read to preserve the neighboring byte.
                 if (item.ElementOffset != 0 || (item.ElementCount & 1) != 0 ||
                     item.ElementCount / 2 > options.MaxWriteRegisters - used) return false;
-                data = PlcStringCodec.EncodeFixed(item.ValueText, item.ElementCount, Encoding.ASCII, 2);
+                data = PlcStringEncoding.EncodeRegisterString(item.ValueText, item.ElementCount, options.StringEncoding);
             }
             else
             {
                 data = ModbusDataCodec.EncodeRegisters(type, item.ValueText, format);
+                // Partial words require the single-write path to preserve adjacent bytes.
+                if (PlcWordBytes.IsByteType(type) && PlcWordBytes.NeedsMerge(data.Length, item.ElementOffset))
+                    return false;
                 if (PlcDataTypeHelper.IsArray(type) && data.Length / PlcDataTypeHelper.GetElementSize(type) > item.ElementCount)
                     return false;
             }
             if (data.Length == 0 || (data.Length & 1) != 0 ||
-                data.Length / 2 > options.MaxWriteRegisters - used || first + data.Length / 2 > 65536) return false;
+                data.Length / 2 > options.MaxWriteRegisters - used) return false;
+            int count = PlcDataTypeHelper.IsArray(type) ? data.Length / PlcDataTypeHelper.GetElementSize(type) : item.ElementCount;
+            address.ValidateRange(type, count, item.ElementOffset);
             if (_count == 0) _address = first;
             _registers.AddRange(data);
         }

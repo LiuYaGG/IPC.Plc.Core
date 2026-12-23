@@ -36,26 +36,32 @@ namespace IPC.Plc.Communication.Metering.Dlt645
     
     
     
+    /// <summary>通过 TCP 透传读取 DL/T 645-2007 表计的数据。 Reads data from DL/T 645-2007 meters over a transparent TCP channel.</summary>
     public sealed class Dlt645Client : IPlcClient, IPlcBatchReadClient, IAsyncPlcClient, IAsyncPlcBatchReadClient
     {
         private readonly PlcConnectionOptions _options;
         private SharedTransparentTcpLease? _channelLease;
 
+        /// <summary>配置 DL/T 645-2007 只读表计客户端。 Configures a read-only client for DL/T 645-2007 meters.</summary>
+        /// <param name="options">透传服务器地址、端口和超时设置。 Transparent TCP server address, port and timeout settings.</param>
         public Dlt645Client(PlcConnectionOptions options)
         {
             _options = options ?? throw new ArgumentNullException("options");
         }
 
+        /// <summary>当前客户端使用的共享 TCP 透传通道是否已连接。 Whether the shared TCP channel used by this client is connected.</summary>
         public bool IsConnected
         {
             get { return _channelLease?.IsConnected == true; }
         }
 
+        /// <summary>表计通信协议 DL/T 645-2007。 The DL/T 645-2007 meter protocol.</summary>
         public PlcProtocol Protocol
         {
             get { return PlcProtocol.Dlt6452007; }
         }
 
+        /// <summary>获取共享的表计 TCP 透传通道。 Acquires a shared transparent TCP channel for meter communication.</summary>
         public void Connect()
         {
             Disconnect();
@@ -74,6 +80,9 @@ namespace IPC.Plc.Communication.Metering.Dlt645
             }
         }
 
+        /// <summary>获取共享的表计 TCP 透传通道。 Acquires a shared transparent TCP channel for meter communication.</summary>
+        /// <param name="cancellationToken">用于请求取消操作的令牌。 Token for requesting cancellation.</param>
+        /// <returns>连接准备就绪时完成的任务。 A task that completes when the connection is ready.</returns>
         public async ValueTask ConnectAsync(CancellationToken cancellationToken)
         {
             Disconnect();
@@ -93,6 +102,7 @@ namespace IPC.Plc.Communication.Metering.Dlt645
             }
         }
 
+        /// <summary>释放当前客户端对共享透传通道的占用。 Releases this client’s lease on the shared transparent channel.</summary>
         public void Disconnect()
         {
             if (_channelLease != null)
@@ -102,12 +112,21 @@ namespace IPC.Plc.Communication.Metering.Dlt645
             }
         }
 
+        /// <summary>释放当前客户端对共享透传通道的占用。 Releases this client’s lease on the shared transparent channel.</summary>
+        /// <param name="cancellationToken">接口保留的取消令牌，断开流程不会中断。 Token reserved for interface compatibility. Disconnection runs to completion.</param>
+        /// <returns>断开后完成的任务。 A task that completes on disconnection.</returns>
         public ValueTask DisconnectAsync(CancellationToken cancellationToken)
         {
             Disconnect();
             return ValueTask.CompletedTask;
         }
 
+        /// <summary>读取 DL/T 645-2007 表计的数据项并按指定类型解码。 Reads a DL/T 645-2007 meter item and decodes it as the requested type.</summary>
+        /// <param name="addressText">表计地址和数据标识，例如 DLT645:000000000001:00010000。 Meter address and data identifier, such as DLT645:000000000001:00010000.</param>
+        /// <param name="dataType">期望的返回数据类型。 The requested result type.</param>
+        /// <param name="elementCount">保留的数量参数。单个数据项填 1。 Reserved count. Use 1 for one meter item.</param>
+        /// <param name="elementOffset">保留的元素偏移，表计读取使用 0。 Reserved offset. Use 0 for meter reads.</param>
+        /// <returns>解码后的值及类型信息。 The decoded value and type information.</returns>
         public PlcReadResult Read(string addressText, PlcDataType dataType, int elementCount, int elementOffset)
         {
             EnsureConnected();
@@ -117,6 +136,13 @@ namespace IPC.Plc.Communication.Metering.Dlt645
             return new PlcReadResult(0x6457, "DLT645-2007", value);
         }
 
+        /// <summary>读取 DL/T 645-2007 表计的数据项并按指定类型解码。 Reads a DL/T 645-2007 meter item and decodes it as the requested type.</summary>
+        /// <param name="addressText">表计地址和数据标识，例如 DLT645:000000000001:00010000。 Meter address and data identifier, such as DLT645:000000000001:00010000.</param>
+        /// <param name="dataType">期望的返回数据类型。 The requested result type.</param>
+        /// <param name="elementCount">保留的数量参数。单个数据项填 1。 Reserved count. Use 1 for one meter item.</param>
+        /// <param name="elementOffset">保留的元素偏移，表计读取使用 0。 Reserved offset. Use 0 for meter reads.</param>
+        /// <param name="cancellationToken">用于请求取消操作的令牌。 Token for requesting cancellation.</param>
+        /// <returns>解码后的值及类型信息。 The decoded value and type information.</returns>
         public async ValueTask<PlcReadResult> ReadAsync(
             string addressText,
             PlcDataType dataType,
@@ -131,6 +157,9 @@ namespace IPC.Plc.Communication.Metering.Dlt645
             return new PlcReadResult(0x6457, "DLT645-2007", value);
         }
 
+        /// <summary>批量读取表计数据。相同表计和数据项的请求共用原始响应。 Reads multiple meter items. Requests for the same meter and item share the raw response.</summary>
+        /// <param name="requests">按所需结果顺序排列的点位读取请求。 Tag read requests in the desired result order.</param>
+        /// <returns>与请求顺序对应的逐项读取结果。 An individual result for each read in request order.</returns>
         public IList<PlcBatchReadResult> ReadMany(IList<PlcBatchReadRequest> requests)
         {
             EnsureConnected();
@@ -146,6 +175,10 @@ namespace IPC.Plc.Communication.Metering.Dlt645
             });
         }
 
+        /// <summary>批量读取表计数据。相同表计和数据项的请求共用原始响应。 Reads multiple meter items. Requests for the same meter and item share the raw response.</summary>
+        /// <param name="requests">按所需结果顺序排列的点位读取请求。 Tag read requests in the desired result order.</param>
+        /// <param name="cancellationToken">用于请求取消操作的令牌。 Token for requesting cancellation.</param>
+        /// <returns>与请求顺序对应的逐项读取结果。 An individual result for each read in request order.</returns>
         public async ValueTask<IList<PlcBatchReadResult>> ReadManyAsync(
             IList<PlcBatchReadRequest> requests,
             CancellationToken cancellationToken)
@@ -205,11 +238,25 @@ namespace IPC.Plc.Communication.Metering.Dlt645
             return address.MeterAddress.ToUpperInvariant() + ":" + address.DataIdentifier;
         }
 
+        /// <summary>此 DL/T 645-2007 客户端仅支持读表，写入会失败。 This DL/T 645-2007 client is read-only. Write requests fail.</summary>
+        /// <param name="addressText">表计地址和数据标识，例如 DLT645:000000000001:00010000。 Meter address and data identifier, such as DLT645:000000000001:00010000.</param>
+        /// <param name="dataType">写入数据类型。 Type of the value to write.</param>
+        /// <param name="valueText">待写入的文本值。 Text representation of the value to write.</param>
+        /// <param name="elementOffset">接口保留的元素偏移。 Element offset reserved for interface compatibility.</param>
+        /// <exception cref="NotSupportedException">此表计驱动仅允许读取。 This meter driver only supports reads.</exception>
         public void Write(string addressText, PlcDataType dataType, string valueText, int elementOffset)
         {
             throw new NotSupportedException("DLT645-2007 内置驱动当前只支持读表。");
         }
 
+        /// <summary>此 DL/T 645-2007 客户端仅支持读表，写入会失败。 This DL/T 645-2007 client is read-only. Write requests fail.</summary>
+        /// <param name="addressText">表计地址和数据标识，例如 DLT645:000000000001:00010000。 Meter address and data identifier, such as DLT645:000000000001:00010000.</param>
+        /// <param name="dataType">写入数据类型。 Type of the value to write.</param>
+        /// <param name="valueText">待写入的文本值。 Text representation of the value to write.</param>
+        /// <param name="elementOffset">接口保留的元素偏移。 Element offset reserved for interface compatibility.</param>
+        /// <param name="cancellationToken">接口保留的取消令牌。 Cancellation token reserved for interface compatibility.</param>
+        /// <returns>此只读实现直接抛出异常，无法返回任务。 This read-only implementation throws before returning a task.</returns>
+        /// <exception cref="NotSupportedException">此表计驱动仅允许读取。 This meter driver only supports reads.</exception>
         public ValueTask WriteAsync(
             string addressText,
             PlcDataType dataType,
@@ -220,6 +267,7 @@ namespace IPC.Plc.Communication.Metering.Dlt645
             throw new NotSupportedException("DLT645-2007 built-in driver is read-only.");
         }
 
+        /// <summary>释放当前表计客户端的通道资源。 Releases the channel resources held by this meter client.</summary>
         public void Dispose()
         {
             Disconnect();

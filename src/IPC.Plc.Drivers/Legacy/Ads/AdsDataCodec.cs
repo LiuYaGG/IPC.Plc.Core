@@ -5,8 +5,12 @@ using IPC.Plc.Communication.Core;
 
 namespace IPC.Plc.Communication.Ads
 {
+    /// <summary>在 PLC 数据类型、托管值和 ADS 字节序列之间转换。 Converts between PLC data types, managed values and ADS bytes.</summary>
     public static class AdsDataCodec
     {
+        /// <summary>返回用于 ADS 读写的 .NET 类型。 Returns the .NET type used for ADS access.</summary>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <returns>与指定 PLC 类型对应的 CLR 类型。 CLR type corresponding to the requested PLC type.</returns>
         public static Type GetManagedType(PlcDataType dataType)
         {
             switch (dataType)
@@ -41,6 +45,11 @@ namespace IPC.Plc.Communication.Ads
             }
         }
 
+        /// <summary>根据字符串长度或数组元素数生成 ADS 封送参数。 Builds ADS marshaling arguments from a string length or array count.</summary>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="elementCount">元素数量，字符串使用配置的容量。 Element count, or configured capacity for a string.</param>
+        /// <param name="stringLength">配置的 ADS 字符串长度。 Configured ADS string length.</param>
+        /// <returns>字符串或数组返回长度参数，其他类型返回空数组。 Length argument for a string or array, or an empty array for other types.</returns>
         public static int[] GetMarshalArguments(PlcDataType dataType, int elementCount, int stringLength)
         {
             if (dataType == PlcDataType.String)
@@ -50,6 +59,8 @@ namespace IPC.Plc.Communication.Ads
             return Array.Empty<int>();
         }
 
+        /// <summary>将布尔值、数值或其数组编码为 ADS 写入字节。 Encodes a Boolean, number or array of these values as ADS write bytes.</summary>
+        /// <param name="value">待写入的数值、布尔值或其数组。 Number, Boolean or array to write.</param>
         public static byte[] EncodeWriteValue(object value)
         {
             if (value == null) throw new NotSupportedException("ADS 不支持写入 null 值。");
@@ -89,6 +100,9 @@ namespace IPC.Plc.Communication.Ads
             }
         }
 
+        /// <summary>按标签类型将写入文本转换为 ADS 托管值。 Parses write text into an ADS managed value of the specified tag type.</summary>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="valueText">待写入值的文本表示。 Text representation of the value to write.</param>
         public static object ParseWriteValue(PlcDataType dataType, string valueText)
         {
             string text = valueText ?? string.Empty;

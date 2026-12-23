@@ -4,9 +4,15 @@ using IPC.Plc.Communication.Core;
 
 namespace IPC.Plc.Drivers.Native.Rkc;
 
+/// <summary>RKC COM-ME-2 SRZ EtherNet/IP 协议驱动，提供客户端工厂和标签校验。 Driver for RKC COM-ME-2 SRZ EtherNet/IP with client creation and tag validation.</summary>
 public sealed class RkcComMe2Driver() : NativeProtocolDriver("native.rkc-com-me2", "RKC COM-ME-2 SRZ EtherNet/IP", 44818)
 {
+    /// <summary>为指定设备构造网络客户端。 Creates a network client for the specified device.</summary>
+    /// <param name="o">设备连接参数。 Device connection settings.</param>
+    /// <returns>使用指定配置的新客户端。 A new client configured with the supplied settings.</returns>
     protected override NativeTcpClient CreateTcpClient(PlcConnectionOptions o) => new RkcClient(o);
+    /// <summary>按标签类型返回可用的地址示例。 Returns available sample addresses keyed by tag type.</summary>
+    /// <returns>已提供示例的数据类型到地址的映射。 Address map for data types with available examples.</returns>
     public override IReadOnlyDictionary<PlcDataType, string> GetTagAddressExamples() => new Dictionary<PlcDataType, string>
     {
         [PlcDataType.Int16] = "DATA/0/1",
@@ -17,6 +23,13 @@ public sealed class RkcComMe2Driver() : NativeProtocolDriver("native.rkc-com-me2
         [PlcDataType.UInt32] = "SerialNumber"
     };
     internal readonly record struct Point(ushort Class, ushort Instance, ushort Attribute);
+    /// <summary>按协议规则检查标签地址、数据类型和元素范围。 Checks the tag address, data type and element range against protocol rules.</summary>
+    /// <param name="o">设备连接参数。 Device connection settings.</param>
+    /// <param name="address">标签地址，采用目标协议的地址格式。 Tag address in the target protocol's format.</param>
+    /// <param name="type">标签的数据类型。 Tag data type.</param>
+    /// <param name="count">元素数量，字符串使用配置的容量。 Element count, or configured capacity for a string.</param>
+    /// <param name="offset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
+    /// <returns>通过时返回校验后的地址信息，失败时给出原因。 Validated address information on success, or the reason for rejection.</returns>
     public override PlcTagValidationResult ValidateTag(PlcConnectionOptions o, string address, PlcDataType type, int count, int offset)
     {
         try { Parse(address, type, count, offset); return PlcTagValidationResult.Valid(address.ToUpperInvariant()); }

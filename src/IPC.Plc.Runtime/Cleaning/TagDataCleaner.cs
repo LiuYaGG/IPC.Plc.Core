@@ -23,8 +23,13 @@ using IPC.Runtime.Values;
 
 namespace IPC.Runtime.Cleaning
 {
+    /// <summary>按标签规则对采样值做转换、过滤和质量标记。 Applies tag-specific conversions, filters and quality flags to samples.</summary>
     public static class TagDataCleaner
     {
+        /// <summary>就地清洗快照，使用上次快照判断重复、死区和突变。 Cleans the snapshot in place, comparing it with the previous sample for duplicates, deadband and spikes.</summary>
+        /// <param name="snapshot">与本次操作相关的标签快照。 Tag snapshot for the operation.</param>
+        /// <param name="tag">标签配置。 Tag configuration.</param>
+        /// <param name="previous">前一份配置或快照。 Previous configuration or snapshot.</param>
         public static void Clean(TagValueSnapshot snapshot, TagConfig tag, TagValueSnapshot? previous)
         {
             if (snapshot == null || tag == null)

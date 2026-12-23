@@ -34,6 +34,7 @@ namespace IPC.Plc.Communication.VirtualPlc
     
     
     
+    /// <summary>使用进程内存模拟 PLC。同一主机名的客户端共享点位数据。 Simulates a PLC in process memory. Clients with the same host name share tag data.</summary>
     public sealed class VirtualPlcClient : IHaGuardedWriteClient, IPlcClient, IAsyncPlcClient, IPlcBatchReadClient, IAsyncPlcBatchReadClient
     {
         private static readonly object StoreLock = new object();
@@ -43,22 +44,27 @@ namespace IPC.Plc.Communication.VirtualPlc
         private readonly string _storeKey;
         private bool _connected;
 
+        /// <summary>指定虚拟 PLC 的内存数据区。 Selects the in-memory store for a virtual PLC.</summary>
+        /// <param name="options">Host 作为数据区名称，留空时使用 default。 Host identifies the store. A blank host selects the default store.</param>
         public VirtualPlcClient(PlcConnectionOptions options)
         {
             _options = options ?? new PlcConnectionOptions();
             _storeKey = string.IsNullOrWhiteSpace(_options.Host) ? "default" : _options.Host.Trim();
         }
 
+        /// <summary>当前客户端是否已连接到内存数据区。 Whether this client is connected to its in-memory store.</summary>
         public bool IsConnected
         {
             get { return _connected; }
         }
 
+        /// <summary>当前客户端使用的虚拟 PLC 协议。 The virtual PLC protocol used by this client.</summary>
         public PlcProtocol Protocol
         {
             get { return PlcProtocol.VirtualPlc; }
         }
 
+        /// <summary>打开虚拟 PLC 数据区，首次连接时创建该数据区。 Opens the virtual PLC store, creating it on the first connection.</summary>
         public void Connect()
         {
             lock (StoreLock)
@@ -70,6 +76,9 @@ namespace IPC.Plc.Communication.VirtualPlc
             _connected = true;
         }
 
+        /// <summary>打开虚拟 PLC 数据区，首次连接时创建该数据区。 Opens the virtual PLC store, creating it on the first connection.</summary>
+        /// <param name="cancellationToken">用于请求取消操作的令牌。 Token for requesting cancellation.</param>
+        /// <returns>连接准备就绪时完成的任务。 A task that completes when the connection is ready.</returns>
         public ValueTask ConnectAsync(CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -77,17 +86,27 @@ namespace IPC.Plc.Communication.VirtualPlc
             return ValueTask.CompletedTask;
         }
 
+        /// <summary>断开客户端，保留共享数据区的内容。 Disconnects the client while retaining the shared store contents.</summary>
         public void Disconnect()
         {
             _connected = false;
         }
 
+        /// <summary>断开客户端，保留共享数据区的内容。 Disconnects the client while retaining the shared store contents.</summary>
+        /// <param name="cancellationToken">接口保留的取消令牌，断开流程不会中断。 Token reserved for interface compatibility. Disconnection runs to completion.</param>
+        /// <returns>断开后完成的任务。 A task that completes on disconnection.</returns>
         public ValueTask DisconnectAsync(CancellationToken cancellationToken)
         {
             Disconnect();
             return ValueTask.CompletedTask;
         }
 
+        /// <summary>读取内存点位。未写入的地址返回所需类型的默认值。 Reads a tag from memory. An unwritten address returns the default for the requested type.</summary>
+        /// <param name="address">非空的虚拟点位名，忽略大小写。 A nonempty, case-insensitive virtual tag name.</param>
+        /// <param name="dataType">期望的返回数据类型。 The requested result type.</param>
+        /// <param name="elementCount">标量填 1，数组填元素数。 Use 1 for scalars and the element count for arrays.</param>
+        /// <param name="elementOffset">从 0 开始的数组元素偏移。标量请填 0。 Zero-based array element offset. Use 0 for scalars.</param>
+        /// <returns>解码后的值及类型信息。 The decoded value and type information.</returns>
         public PlcReadResult Read(string address, PlcDataType dataType, int elementCount, int elementOffset)
         {
             EnsureConnected();
@@ -104,6 +123,13 @@ namespace IPC.Plc.Communication.VirtualPlc
             return new PlcReadResult(0, dataType.ToString(), value);
         }
 
+        /// <summary>读取内存点位。未写入的地址返回所需类型的默认值。 Reads a tag from memory. An unwritten address returns the default for the requested type.</summary>
+        /// <param name="address">非空的虚拟点位名，忽略大小写。 A nonempty, case-insensitive virtual tag name.</param>
+        /// <param name="dataType">期望的返回数据类型。 The requested result type.</param>
+        /// <param name="elementCount">标量填 1，数组填元素数。 Use 1 for scalars and the element count for arrays.</param>
+        /// <param name="elementOffset">从 0 开始的数组元素偏移。标量请填 0。 Zero-based array element offset. Use 0 for scalars.</param>
+        /// <param name="cancellationToken">操作前检查的取消令牌。 Cancellation token checked before the operation.</param>
+        /// <returns>解码后的值及类型信息。 The decoded value and type information.</returns>
         public ValueTask<PlcReadResult> ReadAsync(
             string address,
             PlcDataType dataType,
@@ -115,6 +141,9 @@ namespace IPC.Plc.Communication.VirtualPlc
             return new ValueTask<PlcReadResult>(Read(address, dataType, elementCount, elementOffset));
         }
 
+        /// <summary>在同一次加锁期间读取多个内存点位并逐项记录结果。 Reads multiple in-memory tags under one lock and records individual results.</summary>
+        /// <param name="requests">按所需结果顺序排列的点位读取请求。 Tag read requests in the desired result order.</param>
+        /// <returns>与请求顺序对应的逐项读取结果。 An individual result for each read in request order.</returns>
         public IList<PlcBatchReadResult> ReadMany(IList<PlcBatchReadRequest> requests)
         {
             List<PlcBatchReadResult> results = new List<PlcBatchReadResult>(requests?.Count ?? 0);
@@ -146,6 +175,10 @@ namespace IPC.Plc.Communication.VirtualPlc
             return results;
         }
 
+        /// <summary>在同一次加锁期间读取多个内存点位并逐项记录结果。 Reads multiple in-memory tags under one lock and records individual results.</summary>
+        /// <param name="requests">按所需结果顺序排列的点位读取请求。 Tag read requests in the desired result order.</param>
+        /// <param name="cancellationToken">操作前检查的取消令牌。 Cancellation token checked before the operation.</param>
+        /// <returns>与请求顺序对应的逐项读取结果。 An individual result for each read in request order.</returns>
         public ValueTask<IList<PlcBatchReadResult>> ReadManyAsync(
             IList<PlcBatchReadRequest> requests,
             CancellationToken cancellationToken)
@@ -154,6 +187,11 @@ namespace IPC.Plc.Communication.VirtualPlc
             return new ValueTask<IList<PlcBatchReadResult>>(ReadMany(requests));
         }
 
+        /// <summary>写入内存点位。局部更新数组时保留范围外的元素。 Writes an in-memory tag, preserving elements outside a partial array update.</summary>
+        /// <param name="address">非空的虚拟点位名，忽略大小写。 A nonempty, case-insensitive virtual tag name.</param>
+        /// <param name="dataType">写入数据类型。 Type of the value to write.</param>
+        /// <param name="valueText">待写入的文本值。 Text representation of the value to write.</param>
+        /// <param name="elementOffset">从 0 开始的数组元素偏移。标量请填 0。 Zero-based array element offset. Use 0 for scalars.</param>
         public void Write(string address, PlcDataType dataType, string valueText, int elementOffset)
         {
             EnsureConnected();
@@ -187,6 +225,13 @@ namespace IPC.Plc.Communication.VirtualPlc
             }
         }
 
+        /// <summary>写入内存点位。局部更新数组时保留范围外的元素。 Writes an in-memory tag, preserving elements outside a partial array update.</summary>
+        /// <param name="address">非空的虚拟点位名，忽略大小写。 A nonempty, case-insensitive virtual tag name.</param>
+        /// <param name="dataType">写入数据类型。 Type of the value to write.</param>
+        /// <param name="valueText">待写入的文本值。 Text representation of the value to write.</param>
+        /// <param name="elementOffset">从 0 开始的数组元素偏移。标量请填 0。 Zero-based array element offset. Use 0 for scalars.</param>
+        /// <param name="cancellationToken">操作前检查的取消令牌。 Cancellation token checked before the operation.</param>
+        /// <returns>写入完成时结束的任务。 A task that completes when the write finishes.</returns>
         public ValueTask WriteAsync(
             string address,
             PlcDataType dataType,
@@ -199,6 +244,7 @@ namespace IPC.Plc.Communication.VirtualPlc
             return ValueTask.CompletedTask;
         }
 
+        /// <summary>断开虚拟 PLC 客户端，保留内存数据。 Disconnects the virtual PLC client while retaining in-memory data.</summary>
         public void Dispose()
         {
             Disconnect();

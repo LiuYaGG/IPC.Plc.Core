@@ -51,21 +51,26 @@ namespace IPC.Plc.Communication.OpcUa
         private int _maxNodesPerBatchRead = DefaultMaxNodesPerBatchRead;
         private int _maxMonitoredItemsPerCall = 1000;
 
+        /// <summary>使用指定的连接参数初始化 OPC UA 客户端。 Initializes the OPC UA client with the supplied connection settings.</summary>
+        /// <param name="options">设备连接参数。 Device connection settings.</param>
         public OpcUaClient(PlcConnectionOptions options)
         {
             _options = options ?? new PlcConnectionOptions();
         }
 
+        /// <summary>获取客户端记录的当前连接状态。 Gets the connection state currently reported by the client.</summary>
         public bool IsConnected
         {
             get { return _connected && _session != null && _session.Connected && !_session.KeepAliveStopped; }
         }
 
+        /// <summary>获取通信使用的协议标识。 Gets the protocol identifier used for communication.</summary>
         public PlcProtocol Protocol
         {
             get { return PlcProtocol.OpcUa; }
         }
 
+        /// <summary>按当前配置开启通信。 Opens communication using the current settings.</summary>
         public void Connect()
         {
             if (IsConnected)
@@ -86,6 +91,8 @@ namespace IPC.Plc.Communication.OpcUa
             _maxMonitoredItemsPerCall = ReadServerOperationLimit("i=11714", 1000);
         }
 
+        /// <summary>按当前配置异步开启通信。 Opens communication asynchronously using the current settings.</summary>
+        /// <param name="cancellationToken">用于请求取消操作的令牌。 Token used to request cancellation.</param>
         public ValueTask ConnectAsync(CancellationToken cancellationToken)
         {
             if (IsConnected)
@@ -94,6 +101,7 @@ namespace IPC.Plc.Communication.OpcUa
             return RunSynchronousAsync(Connect, cancellationToken);
         }
 
+        /// <summary>断开当前连接并释放会话资源。 Closes the current connection and releases session resources.</summary>
         public void Disconnect()
         {
             DisposeSubscriptions();
@@ -125,6 +133,8 @@ namespace IPC.Plc.Communication.OpcUa
             _connected = false;
         }
 
+        /// <summary>异步断开当前连接并释放会话资源。 Closes the current connection asynchronously and releases session resources.</summary>
+        /// <param name="cancellationToken">用于请求取消操作的令牌。 Token used to request cancellation.</param>
         public ValueTask DisconnectAsync(CancellationToken cancellationToken)
         {
             if (_session == null)
@@ -136,12 +146,25 @@ namespace IPC.Plc.Communication.OpcUa
             return RunSynchronousAsync(Disconnect, cancellationToken);
         }
 
+        /// <summary>按指定数据类型和元素范围读取标签。 Reads a tag using the requested type and element range.</summary>
+        /// <param name="address">目标 OPC UA 节点地址。 Target OPC UA node address.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="elementCount">元素数量，字符串使用配置的容量。 Element count, or configured capacity for a string.</param>
+        /// <param name="elementOffset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
+        /// <returns>包含解码值和类型信息的读取结果。 Read result with the decoded value and type information.</returns>
         public PlcReadResult Read(string address, PlcDataType dataType, int elementCount, int elementOffset)
         {
             EnsureConnected();
             return ReadOneAsync(address, dataType, elementCount, elementOffset, CancellationToken.None).AsTask().GetAwaiter().GetResult();
         }
 
+        /// <summary>异步读取指定类型和元素范围的标签值。 Reads a tag asynchronously using the requested type and element range.</summary>
+        /// <param name="address">目标 OPC UA 节点地址。 Target OPC UA node address.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="elementCount">元素数量，字符串使用配置的容量。 Element count, or configured capacity for a string.</param>
+        /// <param name="elementOffset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
+        /// <param name="cancellationToken">用于请求取消操作的令牌。 Token used to request cancellation.</param>
+        /// <returns>包含解码值和类型信息的读取结果。 Read result with the decoded value and type information.</returns>
         public ValueTask<PlcReadResult> ReadAsync(string address, PlcDataType dataType, int elementCount, int elementOffset, CancellationToken cancellationToken)
             => ReadOneAsync(address, dataType, elementCount, elementOffset, cancellationToken);
 
@@ -153,9 +176,16 @@ namespace IPC.Plc.Communication.OpcUa
             return DecodeValue(values[0], address, type, count, offset);
         }
 
+        /// <summary>批量读取标签，按请求顺序返回每项的值或错误。 Reads multiple tags and returns a value or error for each request in order.</summary>
+        /// <param name="requests">按期望顺序排列的读取请求。 Read requests in the desired order.</param>
+        /// <returns>与请求逐项对应的读取结果。 One read result per request in the original order.</returns>
         public IList<PlcBatchReadResult> ReadMany(IList<PlcBatchReadRequest> requests)
             => ReadManyAsync(requests, CancellationToken.None).AsTask().GetAwaiter().GetResult();
 
+        /// <summary>异步批量读取标签，按请求顺序返回每项的值或错误。 Reads multiple tags asynchronously and returns per-request values or errors in order.</summary>
+        /// <param name="requests">按期望顺序排列的读取请求。 Read requests in the desired order.</param>
+        /// <param name="cancellationToken">用于请求取消操作的令牌。 Token used to request cancellation.</param>
+        /// <returns>与请求逐项对应的读取结果。 One read result per request in the original order.</returns>
         public async ValueTask<IList<PlcBatchReadResult>> ReadManyAsync(IList<PlcBatchReadRequest> requests, CancellationToken cancellationToken)
         {
             EnsureConnected();
@@ -210,6 +240,12 @@ namespace IPC.Plc.Communication.OpcUa
             }
         }
 
+        /// <summary>在当前 OPC UA 会话中创建订阅并配置监视项。 Creates a subscription in the current OPC UA session and configures monitored items.</summary>
+        /// <param name="requests">要监视的标签及其采样要求。 Tags to monitor and their sampling requirements.</param>
+        /// <param name="options">订阅参数。 Subscription settings.</param>
+        /// <param name="onUpdate">接收订阅更新的异步回调。 Asynchronous callback for subscription updates.</param>
+        /// <param name="cancellationToken">用于请求取消操作的令牌。 Token used to request cancellation.</param>
+        /// <returns>订阅句柄，使用完毕后应释放。 Subscription handle to dispose when no longer needed.</returns>
         public async ValueTask<IPlcSubscription> SubscribeAsync(
             IList<PlcSubscriptionRequest> requests,
             PlcSubscriptionOptions options,
@@ -250,8 +286,12 @@ namespace IPC.Plc.Communication.OpcUa
                 ?? throw new FormatException("Unknown OPC UA namespace: " + address);
         }
 
-        private static string GetIndexRange(PlcDataType type, int count, int offset)
+        private bool IsScalarString(PlcDataType type, int offset) =>
+            _options.OpcUaScalarStrings && type == PlcDataType.String && offset == 0;
+
+        private string GetIndexRange(PlcDataType type, int count, int offset)
         {
+            if (IsScalarString(type, offset)) return null;
             if (offset < 0 || count < 1) throw new ArgumentOutOfRangeException(nameof(offset));
             if (!PlcDataTypeHelper.IsArray(type) && type != PlcDataType.String && offset == 0) return null;
             int last = checked(offset + (PlcDataTypeHelper.IsArray(type) || type == PlcDataType.String ? count - 1 : 0));
@@ -259,14 +299,14 @@ namespace IPC.Plc.Communication.OpcUa
                 : FormattableString.Invariant($"{offset}:{last}");
         }
 
-        private static PlcReadResult DecodeValue(DataValue sample, string address, PlcDataType type, int count, int offset)
+        private PlcReadResult DecodeValue(DataValue sample, string address, PlcDataType type, int count, int offset)
         {
             EnsureGoodStatus(sample, address);
             object raw = sample.Value;
             if (offset > 0 && !PlcDataTypeHelper.IsArray(type) && raw is Array array && array.Length == 1)
                 raw = array.GetValue(0);
             if (raw == null) throw new PlcTagException("OPC UA node returned no value: " + address);
-            if (type == PlcDataType.String && raw is string text && text.Length > count)
+            if (type == PlcDataType.String && !IsScalarString(type, offset) && raw is string text && text.Length > count)
                 throw new PlcTagException("OPC UA server returned more characters than the requested range: " + address);
             if (PlcDataTypeHelper.IsArray(type) && (raw is not IList list || list.Count != count))
                 throw new PlcTagException("OPC UA array result length differs from the requested range: " + address);
@@ -371,16 +411,34 @@ namespace IPC.Plc.Communication.OpcUa
             return false;
         }
 
+        /// <summary>按指定类型解析文本并写入目标地址。 Parses the text as the requested type and writes it to the target address.</summary>
+        /// <param name="address">目标 OPC UA 节点地址。 Target OPC UA node address.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="valueText">待写入值的文本表示。 Text representation of the value to write.</param>
+        /// <param name="elementOffset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
         public void Write(string address, PlcDataType dataType, string valueText, int elementOffset)
             => WriteAsync(address, dataType, valueText, elementOffset, CancellationToken.None).AsTask().GetAwaiter().GetResult();
 
+        /// <summary>校验字符串长度后，按配置写入整个标量或指定区间。 Checks the string length and writes the full scalar or configured index range.</summary>
+        /// <param name="address">目标 OPC UA 节点地址。 Target OPC UA node address.</param>
+        /// <param name="value">要写入的字符串。 String to write.</param>
+        /// <param name="capacity">允许的最大字符串长度，以 UTF-16 代码单元计。 Maximum string length in UTF-16 code units.</param>
+        /// <param name="elementOffset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
+        /// <param name="token">用于请求取消操作的令牌。 Token used to request cancellation.</param>
         public ValueTask WriteStringAsync(string address, string value, int capacity, int elementOffset, CancellationToken token)
         {
-            if (string.IsNullOrEmpty(value) || value.Length > capacity)
-                throw new PlcTagException($"OPC UA 字符串范围写入长度必须为 1 到 {capacity}，已取消写入。");
+            int minimum = IsScalarString(PlcDataType.String, elementOffset) ? 0 : 1;
+            if (capacity < 1 || value == null || value.Length < minimum || value.Length > capacity)
+                throw new PlcTagException($"OPC UA 字符串写入长度必须为 {minimum} 到 {capacity}。");
             return WriteAsync(address, PlcDataType.String, value, elementOffset, token);
         }
 
+        /// <summary>按指定类型解析文本并异步写入目标地址。 Parses the text as the requested type and writes it asynchronously to the target address.</summary>
+        /// <param name="address">目标 OPC UA 节点地址。 Target OPC UA node address.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="valueText">待写入值的文本表示。 Text representation of the value to write.</param>
+        /// <param name="elementOffset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
+        /// <param name="cancellationToken">用于请求取消操作的令牌。 Token used to request cancellation.</param>
         public async ValueTask WriteAsync(string address, PlcDataType dataType, string valueText, int elementOffset,
             CancellationToken cancellationToken)
         {
@@ -456,6 +514,7 @@ namespace IPC.Plc.Communication.OpcUa
             return null;
         }
 
+        /// <summary>关闭连接并释放客户端占用的资源。 Closes the connection and releases resources held by the client.</summary>
         public void Dispose()
         {
             if (_subscriptions.Count > 0 || ShouldCloseSession())
@@ -1068,7 +1127,7 @@ namespace IPC.Plc.Communication.OpcUa
             {
                 item.DisplayName = string.IsNullOrWhiteSpace(request.Key) ? request.Address : request.Key;
                 item.StartNodeId = _owner.ResolveNodeId(request.Address);
-                item.IndexRange = GetIndexRange(request.DataType, request.ElementCount, request.ElementOffset);
+                item.IndexRange = _owner.GetIndexRange(request.DataType, request.ElementCount, request.ElementOffset);
                 item.AttributeId = Attributes.Value;
                 item.MonitoringMode = MonitoringMode.Reporting;
                 item.SamplingInterval = Math.Max(100, request.SamplingIntervalMs > 0 ? request.SamplingIntervalMs : options.SamplingIntervalMs);
@@ -1087,7 +1146,7 @@ namespace IPC.Plc.Communication.OpcUa
                 DataValue value = (e?.NotificationValue as MonitoredItemNotification)?.Value;
                 try
                 {
-                    PlcReadResult result = DecodeValue(value, request.Address, request.DataType, request.ElementCount, request.ElementOffset);
+                    PlcReadResult result = _owner.DecodeValue(value, request.Address, request.DataType, request.ElementCount, request.ElementOffset);
                     PublishUpdate(PlcSubscriptionUpdate.FromSuccess(request, result));
                 }
                 catch (Exception ex)

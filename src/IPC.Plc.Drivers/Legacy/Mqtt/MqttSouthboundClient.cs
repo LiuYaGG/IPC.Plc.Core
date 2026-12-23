@@ -12,6 +12,7 @@ using IPC.Plc.Communication.Core;
 
 namespace IPC.Plc.Communication.Mqtt
 {
+    /// <summary>缓存 MQTT 订阅值并将写入请求发布到指定主题。 Caches MQTT subscription values and publishes write requests to the specified topics.</summary>
     public sealed class MqttSouthboundClient : IPlcClient, IPlcBatchReadClient, IAsyncPlcClient, IAsyncPlcBatchReadClient
     {
         private readonly PlcConnectionOptions _connection;
@@ -29,15 +30,20 @@ namespace IPC.Plc.Communication.Mqtt
         private Exception _loopError;
         private volatile bool _connected;
 
+        /// <summary>使用指定的连接参数初始化 MQTT / Sparkplug B 客户端。 Initializes the MQTT / Sparkplug B client with the supplied connection settings.</summary>
+        /// <param name="connection">设备连接参数。 Device connection settings.</param>
         public MqttSouthboundClient(PlcConnectionOptions connection)
         {
             _connection = connection ?? new PlcConnectionOptions();
             _options = MqttSouthboundOptions.Parse(_connection);
         }
 
+        /// <summary>获取客户端记录的当前连接状态。 Gets the connection state currently reported by the client.</summary>
         public bool IsConnected => _connected && _client != null && _client.IsConnected;
+        /// <summary>获取通信使用的协议标识。 Gets the protocol identifier used for communication.</summary>
         public PlcProtocol Protocol => PlcProtocol.MqttClient;
 
+        /// <summary>按当前配置开启通信。 Opens communication using the current settings.</summary>
         public void Connect()
         {
             if (IsConnected)
@@ -65,11 +71,14 @@ namespace IPC.Plc.Communication.Mqtt
             }
         }
 
+        /// <summary>按当前配置异步开启通信。 Opens communication asynchronously using the current settings.</summary>
+        /// <param name="cancellationToken">用于请求取消操作的令牌。 Token used to request cancellation.</param>
         public ValueTask ConnectAsync(CancellationToken cancellationToken)
         {
             return new ValueTask(Task.Run(Connect, cancellationToken));
         }
 
+        /// <summary>断开当前连接并释放会话资源。 Closes the current connection and releases session resources.</summary>
         public void Disconnect()
         {
             _connected = false;
@@ -104,12 +113,20 @@ namespace IPC.Plc.Communication.Mqtt
             }
         }
 
+        /// <summary>异步断开当前连接并释放会话资源。 Closes the current connection asynchronously and releases session resources.</summary>
+        /// <param name="cancellationToken">用于请求取消操作的令牌。 Token used to request cancellation.</param>
         public ValueTask DisconnectAsync(CancellationToken cancellationToken)
         {
             Disconnect();
             return ValueTask.CompletedTask;
         }
 
+        /// <summary>读取最近缓存的 MQTT 消息，未收到或已过期时报告错误。 Reads the latest cached MQTT message and reports an error for missing or stale data.</summary>
+        /// <param name="address">精确主题和可选选择器。 Exact topic and optional selector.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="elementCount">元素数量，字符串使用配置的容量。 Element count, or configured capacity for a string.</param>
+        /// <param name="elementOffset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
+        /// <returns>包含解码值和类型信息的读取结果。 Read result with the decoded value and type information.</returns>
         public PlcReadResult Read(string address, PlcDataType dataType, int elementCount, int elementOffset)
         {
             EnsureConnected();
@@ -132,9 +149,19 @@ namespace IPC.Plc.Communication.Mqtt
             return new PlcReadResult(0, dataType.ToString(), value) { SourceTimestampUtc = cached.TimestampUtc };
         }
 
+        /// <summary>读取最近缓存的 MQTT 消息，未收到或已过期时报告错误。 Reads the latest cached MQTT message and reports an error for missing or stale data.</summary>
+        /// <param name="address">精确主题和可选选择器。 Exact topic and optional selector.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="elementCount">元素数量，字符串使用配置的容量。 Element count, or configured capacity for a string.</param>
+        /// <param name="elementOffset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
+        /// <param name="cancellationToken">缓存读取同步完成，不检查此令牌。 The cache lookup completes synchronously without checking this token.</param>
+        /// <returns>包含解码值和类型信息的读取结果。 Read result with the decoded value and type information.</returns>
         public ValueTask<PlcReadResult> ReadAsync(string address, PlcDataType dataType, int elementCount, int elementOffset, CancellationToken cancellationToken)
             => ValueTask.FromResult(Read(address, dataType, elementCount, elementOffset));
 
+        /// <summary>按请求顺序读取缓存中的 MQTT 消息，逐项返回结果。 Reads cached MQTT messages in request order with a result for each tag.</summary>
+        /// <param name="requests">按期望顺序排列的读取请求。 Read requests in the desired order.</param>
+        /// <returns>与请求逐项对应的读取结果。 One read result per request in the original order.</returns>
         public IList<PlcBatchReadResult> ReadMany(IList<PlcBatchReadRequest> requests)
         {
             List<PlcBatchReadResult> results = new List<PlcBatchReadResult>();
@@ -162,12 +189,27 @@ namespace IPC.Plc.Communication.Mqtt
             return results;
         }
 
+        /// <summary>按请求顺序读取缓存中的 MQTT 消息，逐项返回结果。 Reads cached MQTT messages in request order with a result for each tag.</summary>
+        /// <param name="requests">按期望顺序排列的读取请求。 Read requests in the desired order.</param>
+        /// <param name="cancellationToken">用于请求取消操作的令牌。 Token used to request cancellation.</param>
+        /// <returns>与请求逐项对应的读取结果。 One read result per request in the original order.</returns>
         public ValueTask<IList<PlcBatchReadResult>> ReadManyAsync(IList<PlcBatchReadRequest> requests, CancellationToken cancellationToken)
             => ValueTask.FromResult(ReadMany(requests));
 
+        /// <summary>按当前负载格式编码数值并发布到目标 MQTT 主题。 Encodes the value in the current payload format and publishes it to the target MQTT topic.</summary>
+        /// <param name="address">精确主题和可选选择器。 Exact topic and optional selector.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="valueText">待写入值的文本表示。 Text representation of the value to write.</param>
+        /// <param name="elementOffset">此操作不支持元素偏移，传 0。 This operation requires a zero offset.</param>
         public void Write(string address, PlcDataType dataType, string valueText, int elementOffset)
             => WriteAsync(address, dataType, valueText, elementOffset, CancellationToken.None).AsTask().GetAwaiter().GetResult();
 
+        /// <summary>按当前负载格式编码数值并发布到目标 MQTT 主题。 Encodes the value in the current payload format and publishes it to the target MQTT topic.</summary>
+        /// <param name="address">精确主题和可选选择器。 Exact topic and optional selector.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="valueText">待写入值的文本表示。 Text representation of the value to write.</param>
+        /// <param name="elementOffset">此操作不支持元素偏移，传 0。 This operation requires a zero offset.</param>
+        /// <param name="cancellationToken">用于请求取消操作的令牌。 Token used to request cancellation.</param>
         public async ValueTask WriteAsync(string address, PlcDataType dataType, string valueText, int elementOffset, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -247,6 +289,7 @@ namespace IPC.Plc.Communication.Mqtt
             return JsonSerializer.SerializeToUtf8Bytes(value);
         }
 
+        /// <summary>关闭连接并释放客户端占用的资源。 Closes the connection and releases resources held by the client.</summary>
         public void Dispose()
         {
             Disconnect();

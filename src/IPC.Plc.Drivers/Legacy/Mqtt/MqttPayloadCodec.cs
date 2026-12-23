@@ -7,8 +7,17 @@ using IPC.Plc.Communication.Core;
 
 namespace IPC.Plc.Communication.Mqtt
 {
+    /// <summary>将 MQTT 文本、JSON 或 Sparkplug B 指标转换为标签值。 Converts MQTT text, JSON or Sparkplug B metrics into tag values.</summary>
     public static class MqttPayloadCodec
     {
+        /// <summary>从文本或 JSON 消息中提取标量或指定范围的数组元素。 Extracts a scalar or a range of array elements from text or JSON.</summary>
+        /// <param name="payload">消息的文本内容。 Message text.</param>
+        /// <param name="selector">JSON 字段选择器。纯文本模式下应为空。 JSON field selector. Leave empty for plain text.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <param name="elementCount">元素数量，字符串使用配置的容量。 Element count, or configured capacity for a string.</param>
+        /// <param name="elementOffset">相对起始地址的元素偏移，从 0 开始。 Zero-based element offset from the starting address.</param>
+        /// <param name="jsonMode">是否按 JSON 解析消息，关闭时使用纯文本。 Whether to parse JSON. If false, the payload is plain text.</param>
+        /// <returns>转换为指定标签类型的值。 Value converted to the requested tag type.</returns>
         public static object DecodeText(string payload, string selector, PlcDataType dataType, int elementCount, int elementOffset, bool jsonMode)
         {
             if (!jsonMode)
@@ -43,6 +52,10 @@ namespace IPC.Plc.Communication.Mqtt
             return ConvertArray(items, dataType, items.GetArrayLength(), 0);
         }
 
+        /// <summary>将非空 Sparkplug 指标值转换为指定标签类型。 Converts a non-null Sparkplug metric to the specified tag type.</summary>
+        /// <param name="value">已解码的 Sparkplug B 指标值。 Decoded Sparkplug B metric value.</param>
+        /// <param name="dataType">标签的数据类型。 Tag data type.</param>
+        /// <returns>指定类型的标量或数组。 Scalar or array of the requested type.</returns>
         public static object ConvertMetricValue(object value, PlcDataType dataType)
             => ConvertMetricValue(value, dataType, value is Array array ? array.Length : 1, 0);
 

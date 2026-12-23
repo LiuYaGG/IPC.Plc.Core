@@ -6,7 +6,7 @@ using IPC.Plc.Communication.ModbusTcp;
 
 namespace IPC.Plc.Communication.ModbusUdp;
 
-/// <summary>Datagram transport with per-device serialization, bounded waits and no write retries.</summary>
+/// <summary>按设备串行处理数据报，限制等待时间，写入不重试。 Datagram transport with per-device serialization, bounded waits and no write retries.</summary>
 internal sealed class ModbusUdpMasterAdapter : IModbusMasterAdapter
 {
     private readonly UdpClient _client;

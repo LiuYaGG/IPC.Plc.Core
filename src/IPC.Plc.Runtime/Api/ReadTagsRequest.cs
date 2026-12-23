@@ -28,13 +28,16 @@ namespace IPC.Runtime.Api
     
     
     
+    /// <summary>一组按顺序查询的标签或分组路径。 Ordered tag or group paths for a cache query.</summary>
     public sealed class ReadTagsRequest
     {
+        /// <summary>创建空的批量查询请求。 Creates an empty batch query.</summary>
         public ReadTagsRequest()
         {
             Tags = new List<TagPathDto>();
         }
 
+        /// <summary>依次查询的路径，分组路径可以展开为多个结果。 Paths to query in order. A group path can yield multiple results.</summary>
         public List<TagPathDto> Tags { get; set; }
     }
 }
